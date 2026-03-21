@@ -1,0 +1,32 @@
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Python artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Frontend build artifacts
+ui/node_modules/
+ui/dist/
+ui/.vite/
+ui/coverage/
+ui/.eslintcache
+*.tsbuildinfo
+
+# Local logs / temp files
+*.log
+tmp/

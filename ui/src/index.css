@@ -1,0 +1,183 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #e8f0f8;
+  --bg-alt: #dce8f5;
+  --surface: #ffffff;
+  --surface-elevated: #f5f8fd;
+  --surface-strong: #ecf2f9;
+  --border: #c6d4e4;
+  --text-primary: #0c1f35;
+  --text-muted: #5f768f;
+  --accent: #1d82dc;
+  --accent-soft: rgba(29, 130, 220, 0.15);
+  --success: #13966f;
+  --warning: #bf7e09;
+  --danger: #cd4557;
+  --shadow-soft: 0 20px 48px -36px rgba(8, 24, 40, 0.65);
+  --shadow-strong: 0 30px 68px -42px rgba(6, 18, 30, 0.8);
+  --focus-ring: color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+.dark {
+  --bg: #050f1c;
+  --bg-alt: #0e1b2f;
+  --surface: #0a1726;
+  --surface-elevated: #112538;
+  --surface-strong: #1a334d;
+  --border: #27455f;
+  --text-primary: #e8f0fb;
+  --text-muted: #9cb4cc;
+  --accent: #58b0ff;
+  --accent-soft: rgba(88, 176, 255, 0.2);
+  --success: #34c396;
+  --warning: #e4a548;
+  --danger: #ed6a76;
+  --shadow-soft: 0 24px 54px -36px rgba(4, 12, 22, 0.85);
+  --shadow-strong: 0 36px 84px -46px rgba(2, 8, 16, 0.92);
+  --focus-ring: color-mix(in srgb, var(--accent) 46%, transparent);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: "Manrope", "Avenir Next", "Segoe UI", sans-serif;
+  color: var(--text-primary);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 10% 6%, color-mix(in srgb, var(--accent) 23%, transparent), transparent 37%),
+    radial-gradient(circle at 87% 14%, color-mix(in srgb, #19baa6 15%, transparent), transparent 33%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface) 9%, transparent), transparent 26%),
+    linear-gradient(130deg, var(--bg), var(--bg-alt));
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: 0.01em;
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Space Grotesk", "Manrope", sans-serif;
+}
+
+.panel {
+  border-radius: 1.1rem;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(
+      152deg,
+      color-mix(in srgb, var(--surface) 96%, transparent),
+      color-mix(in srgb, var(--surface-elevated) 82%, transparent)
+    );
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(10px);
+}
+
+.panel-strong {
+  border-radius: 1.1rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent) 20%, var(--surface)),
+      color-mix(in srgb, var(--surface-elevated) 88%, var(--surface))
+    );
+  box-shadow: var(--shadow-strong);
+}
+
+.section-title {
+  font-size: 1.1rem;
+  font-weight: 640;
+  color: var(--text-primary);
+}
+
+.section-note {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.kicker {
+  font-size: 0.69rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--text-muted);
+}
+
+.surface-card {
+  border-radius: 0.9rem;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-elevated) 95%, transparent);
+}
+
+.interactive-card {
+  transition:
+    transform 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    background-color 220ms ease;
+}
+
+.interactive-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  box-shadow: 0 20px 40px -28px rgba(6, 24, 44, 0.86);
+}
+
+.interactive-card:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.data-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  padding: 0.28rem 0.66rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--accent) 10%, #ffffff 26%),
+    transparent
+  );
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}

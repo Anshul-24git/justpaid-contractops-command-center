@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ContractOps Command Center</title>
+    <script>
+      const persistedTheme = localStorage.getItem("contractops-theme");
+      const initialTheme = persistedTheme === "light" ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", initialTheme === "dark");
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
