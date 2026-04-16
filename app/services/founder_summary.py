@@ -149,6 +149,7 @@ def _build_recommended_moves(
                 detail=f"Resolve blockers on {blocked} contracts to reduce immediate execution risk.",
                 priority="high",
                 owner_hint="finance",
+                owner_lane="finance",
             )
         )
 
@@ -163,6 +164,7 @@ def _build_recommended_moves(
                 ),
                 priority="medium",
                 owner_hint="ops",
+                owner_lane="ops",
             )
         )
 
@@ -175,6 +177,7 @@ def _build_recommended_moves(
                 ),
                 priority="medium" if blocked > 0 else "low",
                 owner_hint="leadership",
+                owner_lane="leadership",
             )
         )
 

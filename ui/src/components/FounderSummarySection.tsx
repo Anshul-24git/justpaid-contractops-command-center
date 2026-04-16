@@ -2,7 +2,7 @@ import type { FounderSummaryAttentionContract, FounderSummaryResponse } from "..
 import { ErrorState } from "./ErrorState";
 import { LoadingState } from "./LoadingState";
 import { TonePill } from "./TonePill";
-import { humanize } from "../utils/format";
+import { formatCurrency, humanize } from "../utils/format";
 import {
   normalizeRecommendedMoves,
   normalizeTopContracts,
@@ -38,15 +38,37 @@ export function FounderSummarySection({
 }: FounderSummarySectionProps) {
   const headline = toText(summary?.headline, fallback.headline);
   const subheadline = toText(summary?.subheadline, fallback.subheadline);
-  const portfolioHealthSnapshot = toText(summary?.portfolio_health_snapshot, fallback.portfolioHealthSnapshot);
-  const revenueSnapshot = toText(summary?.revenue_snapshot, fallback.revenueSnapshot);
-  const confidenceSnapshot = toText(summary?.confidence_snapshot, fallback.confidenceSnapshot);
+  const portfolioFromBackend = summary?.portfolio_health;
+  const revenueFromBackend = summary?.revenue_view;
 
-  const topFindings = normalizeTopFindings(summary?.top_findings, fallback.topFindings || []);
-  const recommendedMoves = normalizeRecommendedMoves(summary?.recommended_moves, fallback.recommendedMoves || []);
+  const backendPortfolioNarrative = typeof portfolioFromBackend?.total_contracts === "number"
+    ? `Portfolio is ${portfolioFromBackend.ready ?? 0} ready, ${portfolioFromBackend.review_required ?? 0} review required, ${portfolioFromBackend.blocked ?? 0} blocked across ${portfolioFromBackend.total_contracts} contracts.`
+    : null;
+  const backendRevenueNarrative = typeof revenueFromBackend?.total_contracted_revenue === "number"
+    ? `High confidence revenue ${formatCurrency(revenueFromBackend.high_confidence_revenue)} out of ${formatCurrency(revenueFromBackend.total_contracted_revenue)} contracted.`
+    : null;
+  const backendConfidenceNarrative = revenueFromBackend
+    ? `Confidence mix: ${formatCurrency(revenueFromBackend.high_confidence_revenue)} high, ${formatCurrency(revenueFromBackend.medium_confidence_revenue)} medium, ${formatCurrency(revenueFromBackend.low_confidence_revenue)} low.`
+    : null;
+
+  const portfolioHealthSnapshot = toText(
+    summary?.portfolio_health_snapshot ?? backendPortfolioNarrative,
+    fallback.portfolioHealthSnapshot,
+  );
+  const revenueSnapshot = toText(
+    summary?.revenue_snapshot ?? backendRevenueNarrative,
+    fallback.revenueSnapshot,
+  );
+  const confidenceSnapshot = toText(
+    summary?.confidence_snapshot ?? backendConfidenceNarrative,
+    fallback.confidenceSnapshot,
+  );
+
+  const topFindings = normalizeTopFindings(summary?.top_findings, fallback.topFindings);
+  const recommendedMoves = normalizeRecommendedMoves(summary?.recommended_moves, fallback.recommendedMoves);
   const topContracts = normalizeTopContracts(
-    summary?.top_contracts_requiring_attention,
-    fallback.topContracts || [],
+    summary?.top_contracts ?? summary?.top_contracts_requiring_attention,
+    fallback.topContracts,
   );
 
   return (
@@ -105,7 +127,7 @@ export function FounderSummarySection({
                 </p>
                 {topFindings.length ? (
                   <ul className="mt-2 space-y-2">
-                    {(topFindings || []).slice(0, 3).map((finding, index) => (
+                    {topFindings.slice(0, 3).map((finding, index) => (
                       <li
                         key={`${finding}-${index}`}
                         className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm text-[color:var(--text-primary)]"
@@ -125,7 +147,7 @@ export function FounderSummarySection({
                 </p>
                 {recommendedMoves.length ? (
                   <ul className="mt-2 space-y-2">
-                    {(recommendedMoves || []).slice(0, 3).map((move, index) => (
+                    {recommendedMoves.slice(0, 3).map((move, index) => (
                       <li
                         key={`${move.title}-${index}`}
                         className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-[color:var(--text-primary)]"
@@ -152,7 +174,7 @@ export function FounderSummarySection({
             </p>
             {topContracts.length ? (
               <ul className="mt-2 space-y-2">
-                {(topContracts || []).slice(0, 5).map((contract, index) => (
+                {topContracts.slice(0, 5).map((contract, index) => (
                   <li
                     key={`${contract.contract_id || contract.title || contract.customer_name || "contract"}-${index}`}
                     className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2"

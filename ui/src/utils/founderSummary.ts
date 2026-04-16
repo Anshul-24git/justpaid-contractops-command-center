@@ -27,7 +27,7 @@ export function toText(value: unknown, fallbackText = "No data available"): stri
 }
 
 export function normalizeTopFindings(source: unknown, fallbackValues: string[]): string[] {
-  const items = (Array.isArray(source) ? source : fallbackValues || []) as unknown[];
+  const items = (Array.isArray(source) ? source : fallbackValues) as unknown[];
   return items
     .map((item) => {
       const asPlainString = asString(item);
@@ -49,7 +49,7 @@ export function normalizeTopFindings(source: unknown, fallbackValues: string[]):
 }
 
 export function normalizeRecommendedMoves(source: unknown, fallbackValues: string[]): RecommendedMoveView[] {
-  const items = (Array.isArray(source) ? source : fallbackValues || []) as unknown[];
+  const items = (Array.isArray(source) ? source : fallbackValues) as unknown[];
   return items
     .map((item) => {
       const asPlainString = asString(item);
@@ -86,7 +86,7 @@ export function normalizeTopContracts(
   source: unknown,
   fallbackValues: FounderSummaryAttentionContract[],
 ): FounderSummaryAttentionContract[] {
-  const items = (Array.isArray(source) ? source : fallbackValues || []) as unknown[];
+  const items = (Array.isArray(source) ? source : fallbackValues) as unknown[];
   return items
     .map((item) => {
       const record = asRecord(item);

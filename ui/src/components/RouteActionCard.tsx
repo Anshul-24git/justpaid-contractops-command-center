@@ -19,7 +19,7 @@ export function RouteActionCard({
     <article className="surface-card interactive-card p-4">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="kicker">Orchestration Action</p>
+          <p className="kicker">Recommended Move</p>
           <h3 className="mt-1 text-base font-semibold text-[color:var(--text-primary)]">{humanize(action.type)}</h3>
         </div>
         <TonePill label={`${humanize(action.priority)} Priority`} tone={priorityTone(action.priority)} kind="priority" />
@@ -36,7 +36,7 @@ export function RouteActionCard({
           disabled={previewing}
           className="interactive-card mt-3 rounded-lg border border-[color:color-mix(in_srgb,var(--accent)_44%,var(--border))] bg-[color:var(--accent-soft)] px-3 py-1.5 text-sm font-semibold text-[color:var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {previewing ? "Previewing..." : "Preview execution"}
+          {previewing ? "Opening..." : "Open execution workbench"}
         </button>
       ) : null}
 
@@ -85,12 +85,12 @@ export function RouteActionCard({
       ) : null}
 
       {action.reason !== action.action_summary ? (
-        <p className="mt-3 text-xs text-[color:var(--text-muted)]">Reason: {action.reason}</p>
+        <p className="mt-3 text-xs text-[color:var(--text-muted)]">Context: {action.reason}</p>
       ) : null}
 
       <details className="mt-4 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] p-3">
         <summary className="cursor-pointer text-sm font-medium text-[color:var(--text-primary)]">
-          Inspect orchestration payload ({payloadSize} fields)
+          View payload details ({payloadSize} fields)
         </summary>
         <pre className="mt-2 max-h-44 overflow-auto text-xs text-[color:var(--text-muted)]">
           {JSON.stringify(action.payload, null, 2)}

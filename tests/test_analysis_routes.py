@@ -27,6 +27,14 @@ def test_analyze_contract_happy_path(client, override_justpaid_client):
     assert payload["readiness"]["status"] in {"ready", "review_required", "blocked"}
     assert isinstance(payload["readiness"]["blockers"], list)
     assert isinstance(payload["readiness"]["warnings"], list)
+    assert isinstance(payload["readiness"]["readiness_rationale"], str)
+    assert isinstance(payload["readiness"]["confidence_drivers"], list)
+    assert isinstance(payload["readiness"]["risk_drivers"], list)
+    assert payload["readiness_rationale"] == payload["readiness"]["readiness_rationale"]
+    assert payload["confidence_drivers"] == payload["readiness"]["confidence_drivers"]
+    assert payload["risk_drivers"] == payload["readiness"]["risk_drivers"]
+    assert len(payload["confidence_drivers"]) >= 2
+    assert len(payload["risk_drivers"]) >= 2
     assert isinstance(payload["brief"]["executive_summary"], str)
     assert payload["workflow_payload"]["contractId"] == "contract-400"
     assert payload["workflow_payload"]["readinessStatus"] == payload["readiness"]["status"]
@@ -385,7 +393,9 @@ def test_route_actions_are_compressed_and_include_context(client, override_justp
     assert response.status_code == 200
     assert len(payload["actions"]) <= 5
     for action in payload["actions"]:
+        assert "route_action_id" in action
         assert "owner_hint" in action
+        assert action["owner_lane"] == action["owner_hint"]
         assert "contracts_affected" in action
         assert "estimated_value_at_risk" in action
     dedupe_key = {(action["type"], action.get("issue_code"), action.get("owner_hint")) for action in payload["actions"]}
@@ -497,6 +507,7 @@ def test_founder_summary_endpoint_returns_boardroom_shape(client, override_justp
     joined_findings = " ".join(payload["top_findings"])
     assert "billing_setup_incomplete" not in joined_findings
     assert all(move["owner_hint"] in {"finance", "ops", "leadership"} for move in payload["recommended_moves"])
+    assert all(move["owner_lane"] == move["owner_hint"] for move in payload["recommended_moves"])
 
 
 def test_analyze_contract_primary_actions_are_human_readable_and_capped(client, override_justpaid_client):

@@ -10,13 +10,10 @@ import type {
   RouteAction,
 } from "../types/api";
 
-const DEMO_CONTRACT_UUID_ALLOWLIST = [
-  "343514d6-b9fc-4151-b67b-ef4e7e8a89e9",
-  "e1477675-3d90-406b-a640-6527ca53936c",
-  "a425c23c-d579-4ebe-bcee-e1659f47759a",
-  "6624926b-e6a2-43a8-b7c6-ace0be839ab4",
-  "9fe88cd6-151b-4e98-8478-4455cc89e73c",
-];
+const DEMO_CONTRACT_UUID_ALLOWLIST = (import.meta.env.VITE_DEMO_CONTRACT_ALLOWLIST ?? "")
+  .split(",")
+  .map((item: string) => item.trim())
+  .filter((item: string) => item.length > 0);
 
 const DEMO_CONTRACT_UUID_SET = new Set(DEMO_CONTRACT_UUID_ALLOWLIST);
 
@@ -50,6 +47,13 @@ export function applyDemoContractGuard(contracts: ContractDetail[]): {
   guardApplied: boolean;
 } {
   const validContracts = contracts.filter((item): item is ContractDetail & { uuid: string } => Boolean(item.uuid));
+  if (!DEMO_CONTRACT_UUID_SET.size) {
+    return {
+      contracts: validContracts,
+      guardApplied: false,
+    };
+  }
+
   const hasOutOfScopeContracts = validContracts.some((contract) => !DEMO_CONTRACT_UUID_SET.has(contract.uuid));
 
   if (!hasOutOfScopeContracts) {
@@ -232,7 +236,8 @@ export function filterFounderSummary(
   founderSummary: FounderSummaryResponse,
   contractIdSet: Set<string>,
 ): FounderSummaryResponse {
-  const filteredAttention = (founderSummary.top_contracts_requiring_attention ?? []).filter((contract) => {
+  const topContracts = founderSummary.top_contracts ?? founderSummary.top_contracts_requiring_attention ?? [];
+  const filteredAttention = topContracts.filter((contract) => {
     if (!contract.contract_id) {
       return true;
     }
@@ -242,5 +247,6 @@ export function filterFounderSummary(
   return {
     ...founderSummary,
     top_contracts_requiring_attention: filteredAttention,
+    top_contracts: filteredAttention,
   };
 }

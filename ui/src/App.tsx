@@ -1,18 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionPreviewDrawer } from "./components/ActionPreviewDrawer";
+import { AgentBackbonePanel } from "./components/AgentBackbonePanel";
+import { APIWatchdogPanel } from "./components/APIWatchdogPanel";
+import { BriefingLoopPanel } from "./components/BriefingLoopPanel";
 import { BulkSelectionTray } from "./components/BulkSelectionTray";
 import { ContractAnalysisPanel } from "./components/ContractAnalysisPanel";
+import { DemoReadinessPanel } from "./components/DemoReadinessPanel";
 import { ErrorState } from "./components/ErrorState";
+import { ExecutiveCopilotPanel } from "./components/ExecutiveCopilotPanel";
+import { ExecutionFocusPanel } from "./components/ExecutionFocusPanel";
+import {
+  FounderReportPanel,
+  type FounderReportView,
+} from "./components/FounderReportPanel";
 import { FounderSummarySection } from "./components/FounderSummarySection";
-import { GroupedIssueCard } from "./components/GroupedIssueCard";
-import { Header } from "./components/Header";
+import { FounderActionConsole } from "./components/FounderActionConsole";
+import { GuidedAgentPanel } from "./components/GuidedAgentPanel";
 import { LoadingState } from "./components/LoadingState";
 import { PriorityContractsTable } from "./components/PriorityContractsTable";
-import { RouteActionCard } from "./components/RouteActionCard";
-import { StatCard } from "./components/StatCard";
+import { TimelineOverviewPanel } from "./components/TimelineOverviewPanel";
+import { TonePill } from "./components/TonePill";
 import { useTheme } from "./hooks/useTheme";
 import { api } from "./services/api";
 import type {
+  APIWatchdogOverviewResponse,
   ContractActionPreviewInput,
   ContractAnalysisResponse,
   ContractDetail,
@@ -20,11 +31,13 @@ import type {
   FounderSummaryAttentionContract,
   FounderSummaryResponse,
   GroupedIssue,
+  OpenClawTriggerResponse,
   PortfolioDecisionSummaryResponse,
   PortfolioRouteActionsResponse,
   PortfolioSummary,
   RevenueConfidenceResponse,
   RouteAction,
+  TimelineOverviewResponse,
 } from "./types/api";
 import { normalizeActionPreview } from "./utils/actionPreview";
 import {
@@ -41,6 +54,13 @@ import {
   toAmountByContractId,
 } from "./utils/dashboardData";
 import { formatCurrency } from "./utils/format";
+import { humanize } from "./utils/format";
+import {
+  normalizeRecommendedMoves,
+  normalizeTopContracts,
+  normalizeTopFindings,
+  toText,
+} from "./utils/founderSummary";
 import {
   buildBatchSelectionPreviewPayload,
   buildGroupedIssueBatchPreviewPayload,
@@ -50,14 +70,49 @@ import {
   type PreviewExecutionParams,
 } from "./utils/previewPayloads";
 
+type AppView = "snapshot" | "ask_agent" | "execution";
+
+const APP_VIEW_OPTIONS: Array<{
+  key: AppView;
+  label: string;
+  note: string;
+}> = [
+  {
+    key: "snapshot",
+    label: "Snapshot",
+    note: "See risk quickly: scope, readiness, revenue pressure, and top contract to review.",
+  },
+  {
+    key: "ask_agent",
+    label: "Ask the Agent",
+    note: "Turn one instruction into a focused plan with drafts and follow-up checkpoints.",
+  },
+  {
+    key: "execution",
+    label: "Execution",
+    note: "Stage actions and show simulation-vs-live handoff truth before running.",
+  },
+];
+
+function formatCompactId(value: string): string {
+  if (value.length <= 14) {
+    return value;
+  }
+  return `${value.slice(0, 8)}…${value.slice(-4)}`;
+}
+
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const { toggleTheme } = useTheme();
+  const openClawSendGuardEnabled = import.meta.env.VITE_ENABLE_OPENCLAW_SEND === "true";
+  const openClawLiveHandoffVerifiedSeed = import.meta.env.VITE_OPENCLAW_LIVE_HANDOFF_VERIFIED === "true";
 
   const [decisionSummary, setDecisionSummary] = useState<PortfolioDecisionSummaryResponse | null>(null);
   const [contracts, setContracts] = useState<ContractDetail[]>([]);
   const [founderSummary, setFounderSummary] = useState<FounderSummaryResponse | null>(null);
   const [routeActions, setRouteActions] = useState<PortfolioRouteActionsResponse | null>(null);
   const [revenueConfidence, setRevenueConfidence] = useState<RevenueConfidenceResponse | null>(null);
+  const [timelineOverview, setTimelineOverview] = useState<TimelineOverviewResponse | null>(null);
+  const [apiWatchdogOverview, setAPIWatchdogOverview] = useState<APIWatchdogOverviewResponse | null>(null);
   const [analysis, setAnalysis] = useState<ContractAnalysisResponse | null>(null);
 
   const [selectedContractId, setSelectedContractId] = useState("");
@@ -74,6 +129,10 @@ export default function App() {
 
   const [revenueLoading, setRevenueLoading] = useState(true);
   const [revenueError, setRevenueError] = useState<string | null>(null);
+  const [timelineLoading, setTimelineLoading] = useState(true);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [apiWatchdogLoading, setAPIWatchdogLoading] = useState(true);
+  const [apiWatchdogError, setAPIWatchdogError] = useState<string | null>(null);
 
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -81,12 +140,25 @@ export default function App() {
 
   const [founderSummaryLoading, setFounderSummaryLoading] = useState(true);
   const [founderSummaryError, setFounderSummaryError] = useState<string | null>(null);
+  const [founderReportOpen, setFounderReportOpen] = useState(false);
+  const [executiveCopilotOpen, setExecutiveCopilotOpen] = useState(false);
+  const [activeView, setActiveView] = useState<AppView>("snapshot");
+  const [founderReportGeneratedAt, setFounderReportGeneratedAt] = useState(() =>
+    new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
+  );
 
   const [actionPreviewOpen, setActionPreviewOpen] = useState(false);
   const [actionPreviewLoading, setActionPreviewLoading] = useState(false);
   const [actionPreviewError, setActionPreviewError] = useState<string | null>(null);
   const [actionPreviewContextLabel, setActionPreviewContextLabel] = useState<string>("");
   const [actionPreviewData, setActionPreviewData] = useState<ExecutionPreview | null>(null);
+  const [openClawTriggerLoadingMode, setOpenClawTriggerLoadingMode] = useState<"dry_run" | "live" | null>(null);
+  const [openClawTriggerError, setOpenClawTriggerError] = useState<string | null>(null);
+  const [openClawTriggerResult, setOpenClawTriggerResult] = useState<OpenClawTriggerResponse | null>(null);
+  const [openClawTriggerRequestedDryRun, setOpenClawTriggerRequestedDryRun] = useState<boolean | null>(null);
+  const [openClawLiveHandoffVerified, setOpenClawLiveHandoffVerified] = useState(
+    openClawLiveHandoffVerifiedSeed,
+  );
   const [activePreviewKey, setActivePreviewKey] = useState<string | null>(null);
   const [batchSelectedContractIds, setBatchSelectedContractIds] = useState<string[]>([]);
   const [batchSelectionSource, setBatchSelectionSource] = useState<"grouped_issue" | "manual" | null>(null);
@@ -94,6 +166,9 @@ export default function App() {
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const lastPreviewRunRef = useRef<(() => void) | null>(null);
+
+  const showSendToOpenClaw = openClawSendGuardEnabled || openClawLiveHandoffVerified;
+  const demoteSendToOpenClaw = showSendToOpenClaw && !openClawLiveHandoffVerified;
 
   useEffect(() => {
     selectedContractIdRef.current = selectedContractId;
@@ -105,6 +180,13 @@ export default function App() {
       setBatchSelectionIssue(null);
     }
   }, [batchSelectedContractIds.length]);
+
+  useEffect(() => {
+    document.body.classList.toggle("founder-report-open", founderReportOpen);
+    return () => {
+      document.body.classList.remove("founder-report-open");
+    };
+  }, [founderReportOpen]);
 
   const loadAnalysis = useCallback(async (contractId: string) => {
     if (!contractId) {
@@ -132,19 +214,25 @@ export default function App() {
     setContractsLoading(true);
     setActionsLoading(true);
     setRevenueLoading(true);
+    setTimelineLoading(true);
+    setAPIWatchdogLoading(true);
     setFounderSummaryLoading(true);
 
     setSummaryError(null);
     setContractsError(null);
     setActionsError(null);
     setRevenueError(null);
+    setTimelineError(null);
+    setAPIWatchdogError(null);
     setFounderSummaryError(null);
 
-    const [summaryResult, contractsResult, actionsResult, revenueResult, founderSummaryResult] = await Promise.allSettled([
+    const [summaryResult, contractsResult, actionsResult, revenueResult, timelineResult, apiWatchdogResult, founderSummaryResult] = await Promise.allSettled([
       api.getDecisionSummary(),
       api.getContracts(),
       api.getRouteActions(),
       api.getRevenueConfidence(),
+      api.getTimelineOverview(),
+      api.getAPIWatchdogOverview(),
       api.getFounderSummary(),
     ]);
 
@@ -206,6 +294,28 @@ export default function App() {
     }
     setRevenueLoading(false);
 
+    if (timelineResult.status === "fulfilled") {
+      setTimelineOverview(timelineResult.value);
+      setTimelineError(null);
+    } else {
+      setTimelineOverview(null);
+      setTimelineError(
+        timelineResult.reason instanceof Error ? timelineResult.reason.message : "Failed to load timeline overview.",
+      );
+    }
+    setTimelineLoading(false);
+
+    if (apiWatchdogResult.status === "fulfilled") {
+      setAPIWatchdogOverview(apiWatchdogResult.value);
+      setAPIWatchdogError(null);
+    } else {
+      setAPIWatchdogOverview(null);
+      setAPIWatchdogError(
+        apiWatchdogResult.reason instanceof Error ? apiWatchdogResult.reason.message : "Failed to load API watchdog.",
+      );
+    }
+    setAPIWatchdogLoading(false);
+
     if (summaryResult.status === "fulfilled") {
       const summaryContractIds = [
         ...summaryResult.value.top_priority_contracts.map((contract) => contract.contract_id),
@@ -266,7 +376,11 @@ export default function App() {
     setActionsLoading(false);
 
     if (founderSummaryResult.status === "fulfilled") {
-      const founderContractIds = (founderSummaryResult.value.top_contracts_requiring_attention ?? [])
+      const founderContractIds = (
+        founderSummaryResult.value.top_contracts
+        ?? founderSummaryResult.value.top_contracts_requiring_attention
+        ?? []
+      )
         .map((contract) => contract.contract_id)
         .filter((contractId): contractId is string => Boolean(contractId));
       const founderNeedsGuard = demoGuardApplied || hasContractIdsOutsideScope(founderContractIds, contractIdSet);
@@ -327,6 +441,8 @@ export default function App() {
   const actions = routeActions?.actions ?? [];
   const portfolioLeadSummary = summaryLines[0] ?? "Portfolio readiness strip will update as curated demo data arrives.";
   const sampleContractId = useMemo(() => pickContractId(contracts, decisionSummary, ""), [contracts, decisionSummary]);
+  const founderStructuredPortfolio = founderSummary?.portfolio_health ?? null;
+  const founderStructuredRevenue = founderSummary?.revenue_view ?? null;
   const founderSummaryFallback = useMemo(() => {
     const portfolioHealthSnapshot = portfolio
       ? `Current curated demo portfolio: ${portfolio.ready} ready, ${portfolio.review_required} review required, ${portfolio.blocked} blocked.`
@@ -365,6 +481,146 @@ export default function App() {
       topContracts,
     };
   }, [groupedIssues, portfolio, priorityContracts, revenueConfidence]);
+
+  const founderReportData = useMemo<FounderReportView>(() => {
+    const headline = toText(founderSummary?.headline, founderSummaryFallback.headline);
+    const subheadline = toText(founderSummary?.subheadline, founderSummaryFallback.subheadline);
+    const scopedContracts = (
+      typeof founderStructuredPortfolio?.total_contracts === "number"
+        ? founderStructuredPortfolio.total_contracts
+        : portfolio?.total_contracts
+    ) ?? contracts.length;
+
+    const portfolioReady = (
+      typeof founderStructuredPortfolio?.ready === "number"
+        ? founderStructuredPortfolio.ready
+        : portfolio?.ready
+    ) ?? 0;
+    const portfolioReviewRequired = (
+      typeof founderStructuredPortfolio?.review_required === "number"
+        ? founderStructuredPortfolio.review_required
+        : portfolio?.review_required
+    ) ?? 0;
+    const portfolioBlocked = (
+      typeof founderStructuredPortfolio?.blocked === "number"
+        ? founderStructuredPortfolio.blocked
+        : portfolio?.blocked
+    ) ?? 0;
+
+    const structuredPortfolioNarrative = typeof founderStructuredPortfolio?.total_contracts === "number"
+      ? `Portfolio snapshot: ${portfolioReady} ready, ${portfolioReviewRequired} review required, ${portfolioBlocked} blocked across ${scopedContracts} contracts.`
+      : null;
+
+    const portfolioNarrative = toText(
+      founderSummary?.portfolio_health_snapshot ?? structuredPortfolioNarrative,
+      founderSummaryFallback.portfolioHealthSnapshot,
+    );
+
+    const revenueContracted = (
+      typeof founderStructuredRevenue?.total_contracted_revenue === "number"
+        ? founderStructuredRevenue.total_contracted_revenue
+        : revenueConfidence?.total_contracted_revenue
+    ) ?? 0;
+    const revenueHigh = (
+      typeof founderStructuredRevenue?.high_confidence_revenue === "number"
+        ? founderStructuredRevenue.high_confidence_revenue
+        : revenueConfidence?.high_confidence_revenue
+    ) ?? 0;
+    const revenueMedium = (
+      typeof founderStructuredRevenue?.medium_confidence_revenue === "number"
+        ? founderStructuredRevenue.medium_confidence_revenue
+        : revenueConfidence?.medium_confidence_revenue
+    ) ?? 0;
+    const revenueLow = (
+      typeof founderStructuredRevenue?.low_confidence_revenue === "number"
+        ? founderStructuredRevenue.low_confidence_revenue
+        : revenueConfidence?.low_confidence_revenue
+    ) ?? 0;
+
+    const structuredConfidenceNarrative = founderStructuredRevenue
+      ? `Revenue confidence mix: ${formatCurrency(revenueHigh)} high, ${formatCurrency(revenueMedium)} medium, ${formatCurrency(revenueLow)} low confidence.`
+      : null;
+
+    const confidenceNarrative = toText(
+      founderSummary?.confidence_snapshot ?? structuredConfidenceNarrative,
+      founderSummaryFallback.confidenceSnapshot,
+    );
+
+    const topFindings = normalizeTopFindings(
+      founderSummary?.top_findings,
+      founderSummaryFallback.topFindings,
+    ).slice(0, 3);
+
+    const topMoves = normalizeRecommendedMoves(
+      founderSummary?.recommended_moves,
+      founderSummaryFallback.recommendedMoves,
+    ).slice(0, 3);
+
+    const topContracts = normalizeTopContracts(
+      founderSummary?.top_contracts ?? founderSummary?.top_contracts_requiring_attention,
+      founderSummaryFallback.topContracts,
+    ).slice(0, 5).map((contract) => ({
+      contractId: contract.contract_id || "contract",
+      customerName: contract.customer_name || contract.title || contract.contract_id || "Contract",
+      reason: contract.reason || "Needs operator attention.",
+      status: contract.status as "ready" | "review_required" | "blocked" | undefined,
+      riskLevel: contract.risk_level as "low" | "medium" | "high" | undefined,
+    }));
+
+    const groupedIssueWatchlist = groupedIssues.slice(0, 3).map((issue) => ({
+      issueCode: issue.issue_code,
+      label: issue.label,
+      contractsAffected: issue.count,
+      estimatedValueAtRisk: issue.estimated_value_at_risk,
+    }));
+
+    const workflowOpportunities = actions.slice(0, 3).map((action) => ({
+      title: action.action_summary || action.type,
+      detail: action.reason,
+      ownerLane: action.owner_hint || "ops",
+      contractsAffected: action.contracts_affected,
+      priority: action.priority,
+      issueLabel: action.issue_label,
+      estimatedValueAtRisk: action.estimated_value_at_risk,
+    }));
+
+    return {
+      headline,
+      subheadline,
+      generatedAtLabel: `Prepared ${founderReportGeneratedAt}`,
+      scopeLine: `Curated demo scope: ${scopedContracts} contracts`,
+      portfolioNarrative,
+      confidenceNarrative,
+      portfolio: {
+        totalContracts: scopedContracts,
+        ready: portfolioReady,
+        reviewRequired: portfolioReviewRequired,
+        blocked: portfolioBlocked,
+      },
+      revenue: {
+        totalContractedRevenue: revenueContracted,
+        highConfidenceRevenue: revenueHigh,
+        mediumConfidenceRevenue: revenueMedium,
+        lowConfidenceRevenue: revenueLow,
+      },
+      topFindings,
+      topContracts,
+      topMoves,
+      groupedIssues: groupedIssueWatchlist,
+      workflowOpportunities,
+    };
+  }, [
+    actions,
+    contracts.length,
+    founderReportGeneratedAt,
+    founderSummary,
+    founderSummaryFallback,
+    founderStructuredPortfolio,
+    founderStructuredRevenue,
+    groupedIssues,
+    portfolio,
+    revenueConfidence,
+  ]);
   const selectedBatchSet = useMemo(() => new Set(batchSelectedContractIds), [batchSelectedContractIds]);
   const contractAmountById = useMemo(() => toAmountByContractId(contracts), [contracts]);
   const batchEstimatedValueAtRisk = useMemo(() => {
@@ -376,37 +632,51 @@ export default function App() {
   const batchSourceLabel = batchSelectionSource === "grouped_issue"
     ? "Grouped issue batch"
     : "Manual selected contract batch";
+  const estimatedRevenueAtRisk = useMemo(() => {
+    const fromFounder = founderStructuredRevenue?.estimated_revenue_at_risk;
+    if (typeof fromFounder === "number") {
+      return fromFounder;
+    }
+    if (revenueConfidence) {
+      return revenueConfidence.medium_confidence_revenue + revenueConfidence.low_confidence_revenue;
+    }
+    return groupedIssues.reduce((sum, issue) => sum + issue.estimated_value_at_risk, 0);
+  }, [founderStructuredRevenue?.estimated_revenue_at_risk, groupedIssues, revenueConfidence]);
+  const topGroupedIssue = groupedIssues[0] ?? null;
+  const topPriorityContract = priorityContracts[0] ?? null;
+  const secondaryGroupedIssues = groupedIssues.slice(1, 3);
+  const complianceLevel = portfolio
+    ? percent(portfolio.ready, Math.max(portfolio.total_contracts, 1))
+    : "—";
+  const dispatchReadiness = actions.length ? `${actions.length} staged` : "No staged actions";
+  const activeAgentCount = Math.max(actions.length, priorityContracts.length, groupedIssues.length ? 1 : 0);
+  const founderActionScopeContractIds = useMemo(
+    () => contracts
+      .map((contract) => contract.uuid)
+      .filter((contractId): contractId is string => Boolean(contractId))
+      .slice(0, 8),
+    [contracts],
+  );
+  const snapshotContracts = useMemo(() => {
+    if (revenueConfidence?.contracts.length) {
+      return revenueConfidence.contracts.slice(0, 8).map((contract) => ({
+        contractId: contract.contract_id,
+        name: contract.customer_name || contract.contract_id,
+        readiness: contract.readiness_status,
+        riskLevel: contract.risk_level,
+      }));
+    }
+    return priorityContracts.slice(0, 8).map((contract) => ({
+      contractId: contract.contract_id,
+      name: contract.customer_name || contract.contract_id,
+      readiness: contract.status,
+      riskLevel: contract.risk_level,
+    }));
+  }, [priorityContracts, revenueConfidence?.contracts]);
 
-  const topCards = useMemo(
-    () => [
-      {
-        label: "Total Contracts",
-        value: portfolio?.total_contracts ?? "—",
-        tone: "neutral" as const,
-      },
-      {
-        label: "Ready",
-        value: portfolio?.ready ?? "—",
-        tone: "success" as const,
-      },
-      {
-        label: "Review Required",
-        value: portfolio?.review_required ?? "—",
-        tone: "warning" as const,
-      },
-      {
-        label: "Blocked",
-        value: portfolio?.blocked ?? "—",
-        tone: "danger" as const,
-      },
-      {
-        label: "High-Confidence Revenue",
-        value: revenueConfidence ? formatCurrency(revenueConfidence.high_confidence_revenue) : "—",
-        helper: revenueConfidence ? `of ${formatCurrency(revenueConfidence.total_contracted_revenue)} contracted` : undefined,
-        tone: "neutral" as const,
-      },
-    ],
-    [portfolio, revenueConfidence],
+  const activeViewMeta = useMemo(
+    () => APP_VIEW_OPTIONS.find((option) => option.key === activeView) ?? APP_VIEW_OPTIONS[0],
+    [activeView],
   );
 
   const clearBatchSelection = useCallback(() => {
@@ -452,6 +722,10 @@ export default function App() {
       setActionPreviewError(null);
       setActionPreviewContextLabel(params.contextLabel);
       setActivePreviewKey(params.key);
+      setOpenClawTriggerLoadingMode(null);
+      setOpenClawTriggerError(null);
+      setOpenClawTriggerResult(null);
+      setOpenClawTriggerRequestedDryRun(null);
       if (params.recommendedActionKey) {
         setPreviewingRecommendedActionKey(params.recommendedActionKey);
       }
@@ -511,6 +785,54 @@ export default function App() {
     [runPreview, selectedContractId],
   );
 
+  const runOpenClawTrigger = useCallback(async (dryRun: boolean) => {
+    if (!actionPreviewData) {
+      return;
+    }
+
+    setOpenClawTriggerLoadingMode(dryRun ? "dry_run" : "live");
+    setOpenClawTriggerError(null);
+    setOpenClawTriggerResult(null);
+    setOpenClawTriggerRequestedDryRun(dryRun);
+    try {
+      const response = await api.triggerOpenClaw({
+        action_type: actionPreviewData.action_type,
+        source_context: actionPreviewData.source_context,
+        owner_lane: actionPreviewData.owner_lane,
+        contract_ids: actionPreviewData.contract_ids,
+        issue_code: actionPreviewData.issue_code,
+        issue_label: actionPreviewData.issue_label,
+        approval_required: actionPreviewData.approval_required,
+        systems_touched: actionPreviewData.systems_touched,
+        dry_run: dryRun,
+      });
+      setOpenClawTriggerResult(response);
+      if (
+        !dryRun &&
+        response.orchestration_status === "submitted_to_openclaw" &&
+        response.openclaw_gateway_response?.ok === true
+      ) {
+        setOpenClawLiveHandoffVerified(true);
+      }
+    } catch (error) {
+      const fallbackMessage = dryRun
+        ? "Failed to run OpenClaw dry-run."
+        : "Failed to send payload to OpenClaw gateway.";
+      const message = error instanceof Error ? error.message : fallbackMessage;
+      setOpenClawTriggerError(message);
+    } finally {
+      setOpenClawTriggerLoadingMode(null);
+    }
+  }, [actionPreviewData]);
+
+  const onDryRunOpenClaw = useCallback(() => {
+    void runOpenClawTrigger(true);
+  }, [runOpenClawTrigger]);
+
+  const onSendToOpenClaw = useCallback(() => {
+    void runOpenClawTrigger(false);
+  }, [runOpenClawTrigger]);
+
   const onPreviewBatchSelection = useCallback(() => {
     if (!batchSelectedContractIds.length) {
       return;
@@ -519,233 +841,637 @@ export default function App() {
       selectedContractIds: batchSelectedContractIds,
       selectionSource: batchSelectionSource,
       selectionIssue: batchSelectionIssue,
+      estimatedValueAtRisk: batchEstimatedValueAtRisk,
     }));
   }, [
     batchSelectedContractIds,
+    batchEstimatedValueAtRisk,
     batchSelectionIssue,
     batchSelectionSource,
     runPreview,
   ]);
 
+  const onOpenFounderReport = useCallback(() => {
+    setFounderReportGeneratedAt(
+      new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
+    );
+    setFounderReportOpen(true);
+  }, []);
+
+  const onOpenExecutiveCopilot = useCallback(() => {
+    setExecutiveCopilotOpen(true);
+  }, []);
+
+  const onPrintFounderReport = useCallback(() => {
+    window.print();
+  }, []);
+
   return (
-    <main className={`min-h-screen ${batchSelectedContractIds.length ? "pb-36" : "pb-10"}`}>
-      <div className="mx-auto max-w-[1280px] space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
-        <Header
-          theme={theme}
-          isRefreshing={isRefreshing}
-          onToggleTheme={toggleTheme}
-          onRefresh={() => void loadDashboard()}
-        />
+    <>
+      <div className={`stitch-shell ${batchSelectedContractIds.length ? "pb-36" : "pb-10"}`}>
+        <aside className="stitch-sidebar">
+          <div className="px-2">
+            <p className="font-headline text-xl font-extrabold tracking-tight text-[color:var(--text-primary)]">ContractOps</p>
+            <p className="mt-1 text-[0.62rem] font-bold uppercase tracking-[0.24em] text-[color:var(--text-muted)]">
+              AI Command Center
+            </p>
+          </div>
 
-        <section className="panel-strong p-5 sm:p-6">
-          {summaryLoading ? (
-            <LoadingState rows={2} compact />
-          ) : (
-            <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr] lg:items-center">
+          <div className="mt-10 space-y-1">
+            {APP_VIEW_OPTIONS.map((view) => (
+              <button
+                key={view.key}
+                type="button"
+                onClick={() => setActiveView(view.key)}
+                className={`stitch-side-link ${activeView === view.key ? "is-active" : ""}`}
+              >
+                {view.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-8 space-y-1">
+            <button
+              type="button"
+              onClick={onOpenFounderReport}
+              className="stitch-side-link"
+            >
+              Founder Report
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("execution")}
+              className="stitch-side-link"
+            >
+              Workbench
+            </button>
+            <button
+              type="button"
+              onClick={onOpenExecutiveCopilot}
+              className="stitch-side-link"
+            >
+              Open Copilot
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="stitch-side-link"
+            >
+              Theme Toggle
+            </button>
+          </div>
+
+          <div className="mt-auto px-2">
+            <button
+              type="button"
+              onClick={() => setActiveView("ask_agent")}
+              className="interactive-card w-full rounded-lg border border-[color:color-mix(in_srgb,var(--accent)_42%,var(--border))] bg-gradient-to-r from-[color:var(--accent)] to-[color:var(--accent-strong)] px-3 py-3 text-[0.66rem] font-extrabold uppercase tracking-[0.22em] text-[color:#1000a9]"
+            >
+              New Operation
+            </button>
+          </div>
+        </aside>
+
+        <div className="stitch-main">
+          <header className="stitch-topbar">
+            <div className="flex items-center gap-8">
+              <p className="font-headline text-base font-extrabold tracking-tight text-[color:var(--text-primary)]">ContractOps</p>
+              <nav className="hidden items-center gap-6 text-sm md:flex">
+                <button
+                  type="button"
+                  onClick={() => setActiveView("snapshot")}
+                  className={`font-headline text-sm transition-colors ${
+                    activeView === "snapshot"
+                      ? "font-bold text-[color:var(--accent)]"
+                      : "text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+                  }`}
+                >
+                  Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView("ask_agent")}
+                  className={`font-headline text-sm transition-colors ${
+                    activeView === "ask_agent"
+                      ? "font-bold text-[color:var(--accent)]"
+                      : "text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+                  }`}
+                >
+                  Workflows
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView("execution")}
+                  className={`font-headline text-sm transition-colors ${
+                    activeView === "execution"
+                      ? "font-bold text-[color:var(--accent)]"
+                      : "text-[color:var(--text-muted)] hover:text-[color:var(--text-primary)]"
+                  }`}
+                >
+                  Vault
+                </button>
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadDashboard()}
+                className="interactive-card rounded-md border border-[color:var(--border)] bg-[color:var(--surface-elevated)] px-3 py-1.5 text-xs font-semibold text-[color:var(--text-primary)]"
+              >
+                {isRefreshing ? "Refreshing..." : "Refresh"}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenExecutiveCopilot}
+                className="interactive-card rounded-md border border-[color:color-mix(in_srgb,var(--accent)_42%,var(--border))] bg-[color:var(--surface-elevated)] px-3 py-1.5 text-xs font-semibold text-[color:var(--text-primary)]"
+              >
+                Open Copilot
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("execution")}
+                className="interactive-card rounded-md border border-[color:color-mix(in_srgb,var(--accent)_42%,var(--border))] bg-[color:var(--accent-soft)] px-3 py-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[color:var(--text-primary)]"
+              >
+                Execute Agent
+              </button>
+            </div>
+          </header>
+
+          <main className={`dashboard-shell stitch-content ${batchSelectedContractIds.length ? "pb-40" : "pb-14"}`}>
+            <section className="mb-6 flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="kicker">Portfolio Readiness Strip</p>
-                <p className="mt-2 text-lg font-semibold leading-8 text-[color:var(--text-primary)]">
-                  {portfolioLeadSummary}
-                </p>
+                <p className="kicker">Founder Demo Flow</p>
+                <p className="section-note mt-1 max-w-3xl">{activeViewMeta.note}</p>
               </div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--success)_46%,var(--border))] bg-[color:color-mix(in_srgb,var(--success)_16%,var(--surface))] p-3">
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-[color:var(--text-muted)]">Ready</p>
-                  <p className="mt-1 text-xl font-semibold text-[color:var(--text-primary)]">{portfolio?.ready ?? "—"}</p>
-                  <p className="text-xs text-[color:var(--text-muted)]">{percent(portfolio?.ready, portfolio?.total_contracts)} of demo scope</p>
-                </div>
-                <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--warning)_46%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_16%,var(--surface))] p-3">
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-[color:var(--text-muted)]">Review Required</p>
-                  <p className="mt-1 text-xl font-semibold text-[color:var(--text-primary)]">{portfolio?.review_required ?? "—"}</p>
-                  <p className="text-xs text-[color:var(--text-muted)]">{percent(portfolio?.review_required, portfolio?.total_contracts)} of demo scope</p>
-                </div>
-                <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--danger)_46%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_16%,var(--surface))] p-3">
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-[color:var(--text-muted)]">Blocked</p>
-                  <p className="mt-1 text-xl font-semibold text-[color:var(--text-primary)]">{portfolio?.blocked ?? "—"}</p>
-                  <p className="text-xs text-[color:var(--text-muted)]">{percent(portfolio?.blocked, portfolio?.total_contracts)} of demo scope</p>
-                </div>
+              <div className="flex flex-wrap gap-2">
+                {APP_VIEW_OPTIONS.map((view) => (
+                  <button
+                    key={`${view.key}-top`}
+                    type="button"
+                    onClick={() => setActiveView(view.key)}
+                    className={`interactive-card rounded-full border px-3 py-1.5 text-[0.64rem] font-bold uppercase tracking-[0.16em] ${
+                      activeView === view.key
+                        ? "border-[color:color-mix(in_srgb,var(--accent)_56%,var(--border))] bg-[color:var(--accent-soft)] text-[color:var(--text-primary)]"
+                        : "border-[color:var(--border)] bg-[color:var(--surface-elevated)] text-[color:var(--text-muted)]"
+                    }`}
+                  >
+                    {view.label}
+                  </button>
+                ))}
               </div>
-            </div>
-          )}
-        </section>
+            </section>
 
-        <FounderSummarySection
-          summary={founderSummary}
-          loading={founderSummaryLoading}
-          error={founderSummaryError}
-          fallback={founderSummaryFallback}
-          onRetry={() => void loadDashboard()}
-        />
+            {activeView === "snapshot" ? (
+              <>
+                {(summaryError || contractsError || revenueError) && !decisionSummary && !contracts.length ? (
+                  <ErrorState
+                    title="Snapshot data unavailable"
+                    message={[summaryError, contractsError, revenueError].filter(Boolean).join(" | ")}
+                    onRetry={() => void loadDashboard()}
+                  />
+                ) : null}
 
-        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          {topCards.map((card) => (
-            <StatCard key={card.label} label={card.label} value={card.value} helper={card.helper} tone={card.tone} />
-          ))}
-        </section>
+                <section className="mb-8 grid gap-4 xl:grid-cols-[1.55fr_0.95fr]">
+                  <div className="panel-strong p-6 sm:p-7">
+                    <div className="flex items-center gap-2">
+                      <span className="stitch-status-dot" />
+                      <p className="kicker text-[color:var(--accent)]">Operational Snapshot</p>
+                    </div>
+                    <h1 className="mt-3 max-w-4xl font-headline text-3xl font-extrabold leading-tight tracking-tight text-[color:var(--text-primary)] sm:text-5xl">
+                      Executive posture: {contracts.length} contracts,{" "}
+                      <span className="text-[color:var(--accent)]">{formatCurrency(topGroupedIssue?.estimated_value_at_risk ?? estimatedRevenueAtRisk)}</span>{" "}
+                      currently exposed.
+                    </h1>
+                    <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[color:var(--text-muted)]">
+                      {portfolioLeadSummary}
+                    </p>
 
-        {(summaryError || contractsError || revenueError) && !decisionSummary && !contracts.length ? (
-          <ErrorState
-            title="Dashboard data is unavailable"
-            message={[summaryError, contractsError, revenueError].filter(Boolean).join(" | ")}
-            onRetry={() => void loadDashboard()}
-          />
-        ) : null}
+                    <div className="mt-6 grid gap-3 sm:grid-cols-3">
+                      <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color:var(--surface)] px-4 py-3">
+                        <p className="kicker">Revenue at risk</p>
+                        <p className="mt-1 font-headline text-xl font-bold text-[color:var(--danger)]">
+                          {formatCurrency(topGroupedIssue?.estimated_value_at_risk ?? estimatedRevenueAtRisk)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color:var(--surface)] px-4 py-3">
+                        <p className="kicker">Compliance level</p>
+                        <p className="mt-1 font-headline text-xl font-bold text-[color:var(--accent)]">{complianceLevel}</p>
+                      </div>
+                      <div className="rounded-xl border border-[color:color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color:var(--surface)] px-4 py-3">
+                        <p className="kicker">Dispatch readiness</p>
+                        <p className="mt-1 font-headline text-xl font-bold text-[color:var(--text-primary)]">{dispatchReadiness}</p>
+                      </div>
+                    </div>
 
-        <section className="panel p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <p className="kicker">Portfolio Lens</p>
-              <h2 className="section-title mt-1">Portfolio Summary</h2>
-              <p className="section-note">Readiness narrative and grouped issue signals across the curated demo scope.</p>
-            </div>
-          </div>
-
-          {summaryLoading ? <LoadingState rows={4} /> : null}
-          {!summaryLoading && summaryError ? (
-            <ErrorState title="Portfolio summary failed" message={summaryError} onRetry={() => void loadDashboard()} />
-          ) : null}
-          {!summaryLoading && !summaryError ? (
-            <div className="space-y-5">
-              <div className="surface-card p-4">
-                {summaryLines.length ? (
-                  <ul className="space-y-2">
-                    {summaryLines.map((line, index) => (
-                      <li
-                        key={`${line}-${index}`}
-                        className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-sm leading-6 text-[color:var(--text-primary)]"
+                    <div className="mt-6 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setActiveView("ask_agent")}
+                        className="interactive-card rounded-lg border border-[color:color-mix(in_srgb,var(--accent)_52%,var(--border))] bg-gradient-to-r from-[color:var(--accent)] to-[color:var(--accent-strong)] px-7 py-3 text-xs font-black uppercase tracking-[0.18em] text-[color:#1000a9]"
                       >
-                        • {line}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-[color:var(--text-muted)]">No summary lines were returned.</p>
-                )}
-              </div>
+                        Proceed to strategic analysis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenFounderReport}
+                        className="interactive-card rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-elevated)] px-5 py-3 text-xs font-bold uppercase tracking-[0.14em] text-[color:var(--text-primary)]"
+                      >
+                        Open founder report
+                      </button>
+                    </div>
+                  </div>
 
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {groupedIssues.length ? (
-                  groupedIssues.map((issue) => (
-                    <GroupedIssueCard
-                      key={issue.issue_code}
-                      issue={issue}
-                      onInspect={(contractId) => onSelectContract(contractId)}
-                      onPreviewBatch={onPreviewBatchIssue}
-                      previewingBatch={activePreviewKey === `batch:${issue.issue_code}`}
-                      onSelectAffectedContracts={onSelectIssueContracts}
-                      onClearSelection={clearBatchSelection}
-                      isSelectedForBatch={
-                        batchSelectionSource === "grouped_issue" &&
-                        batchSelectionIssue?.issueCode === issue.issue_code &&
-                        issue.contract_ids.every((contractId) => selectedBatchSet.has(contractId))
-                      }
+                  <div className="space-y-4">
+                    <div className="panel p-5">
+                      <p className="kicker text-[color:var(--warning)]">Attention Required</p>
+                      {topPriorityContract ? (
+                        <>
+                          <h2 className="mt-2 font-headline text-2xl font-bold text-[color:var(--text-primary)]">
+                            {topPriorityContract.customer_name || topPriorityContract.contract_id}
+                          </h2>
+                          <p className="mt-1 text-[0.7rem] uppercase tracking-[0.12em] text-[color:var(--text-muted)]">
+                            Contract {topPriorityContract.contract_id}
+                          </p>
+                          <p className="mt-2 text-sm leading-relaxed text-[color:var(--text-muted)]">
+                            {topPriorityContract.reason.length > 140
+                              ? `${topPriorityContract.reason.slice(0, 140)}...`
+                              : topPriorityContract.reason}
+                          </p>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <TonePill
+                              label={topPriorityContract.status === "ready" ? "Healthy" : topPriorityContract.status === "blocked" ? "Blocked" : "Review"}
+                              tone={topPriorityContract.status === "ready" ? "success" : topPriorityContract.status === "blocked" ? "danger" : "warning"}
+                              kind="readiness"
+                            />
+                            <TonePill
+                              label={`${humanize(topPriorityContract.risk_level)} risk`}
+                              tone={topPriorityContract.risk_level === "high" ? "danger" : topPriorityContract.risk_level === "medium" ? "warning" : "success"}
+                              kind="risk"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onSelectContract(topPriorityContract.contract_id)}
+                            className="interactive-card mt-4 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-elevated)] px-4 py-2 text-xs font-bold uppercase tracking-[0.14em] text-[color:var(--text-primary)]"
+                          >
+                            Open contract analysis
+                          </button>
+                        </>
+                      ) : (
+                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">No priority contract returned.</p>
+                      )}
+                    </div>
+
+                    <div className="panel p-5">
+                      <p className="kicker">Contracts in focus</p>
+                      {snapshotContracts.length ? (
+                        <ul className="mt-3 space-y-2">
+                          {snapshotContracts.map((contract) => (
+                            <li
+                              key={`snapshot-contract-${contract.contractId}`}
+                              className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-semibold text-[color:var(--text-primary)]">
+                                    {contract.name}
+                                  </p>
+                                  <p className="mt-0.5 text-[0.68rem] uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+                                    <span title={contract.contractId}>{formatCompactId(contract.contractId)}</span>
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  <TonePill
+                                    label={contract.readiness === "ready" ? "Healthy" : contract.readiness === "blocked" ? "Blocked" : "Review"}
+                                    tone={contract.readiness === "ready" ? "success" : contract.readiness === "blocked" ? "danger" : "warning"}
+                                    kind="readiness"
+                                  />
+                                  <TonePill
+                                    label={`${humanize(contract.riskLevel)} risk`}
+                                    tone={contract.riskLevel === "high" ? "danger" : contract.riskLevel === "medium" ? "warning" : "success"}
+                                    kind="risk"
+                                  />
+                                </div>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">No priority contracts returned.</p>
+                      )}
+                      <div className="mt-3 grid grid-cols-3 gap-2">
+                        <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--success)_55%,var(--border))] bg-[color:color-mix(in_srgb,var(--success)_14%,var(--surface))] px-2 py-2">
+                          <p className="kicker">Healthy</p>
+                          <p className="mt-1 text-sm font-semibold text-[color:var(--text-primary)]">{portfolio?.ready ?? 0}</p>
+                        </div>
+                        <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--warning)_55%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_12%,var(--surface))] px-2 py-2">
+                          <p className="kicker">Review</p>
+                          <p className="mt-1 text-sm font-semibold text-[color:var(--text-primary)]">{portfolio?.review_required ?? 0}</p>
+                        </div>
+                        <div className="rounded-lg border border-[color:color-mix(in_srgb,var(--danger)_55%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_12%,var(--surface))] px-2 py-2">
+                          <p className="kicker">Blocked</p>
+                          <p className="mt-1 text-sm font-semibold text-[color:var(--text-primary)]">{portfolio?.blocked ?? 0}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="mb-8">
+                  <FounderActionConsole contractIds={founderActionScopeContractIds} />
+                </section>
+
+                <section className="mb-8 grid gap-4 xl:grid-cols-[1.35fr_0.95fr]">
+                  <div className="panel p-6">
+                    <p className="kicker text-[color:var(--accent)]">Top Risk Cluster</p>
+                    <h2 className="mt-2 max-w-2xl font-headline text-2xl font-bold text-[color:var(--text-primary)]">
+                      {topGroupedIssue?.label || "No grouped issue cluster returned for this snapshot."}
+                    </h2>
+                    <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-3">
+                        <p className="kicker">Impact score</p>
+                        <p className="mt-1 font-headline text-3xl font-black text-[color:var(--accent)]">
+                          {topGroupedIssue ? percent(topGroupedIssue.count, Math.max(contracts.length, 1)) : "0%"}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-3">
+                        <p className="kicker">Affected contracts</p>
+                        <p className="mt-1 font-headline text-3xl font-black text-[color:var(--text-primary)]">
+                          {topGroupedIssue?.count ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-sm text-[color:var(--text-muted)]">
+                      Route this issue cluster into a batch plan before opening execution.
+                    </p>
+                    {topGroupedIssue ? (
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onPreviewBatchIssue(topGroupedIssue)}
+                          className="interactive-card rounded-lg border border-[color:color-mix(in_srgb,var(--accent)_44%,var(--border))] bg-[color:var(--accent-soft)] px-4 py-2 text-xs font-bold uppercase tracking-[0.13em] text-[color:var(--text-primary)]"
+                        >
+                          Open batch plan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectIssueContracts(topGroupedIssue);
+                            if (topGroupedIssue.contract_ids[0]) {
+                              onSelectContract(topGroupedIssue.contract_ids[0]);
+                            }
+                          }}
+                          className="interactive-card rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-4 py-2 text-xs font-bold uppercase tracking-[0.13em] text-[color:var(--text-primary)]"
+                        >
+                          Review contracts
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="panel p-5">
+                      <p className="kicker">Issue signals</p>
+                      {secondaryGroupedIssues.length ? (
+                        <ul className="mt-3 space-y-2">
+                          {secondaryGroupedIssues.map((issue) => (
+                            <li key={issue.issue_code} className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2">
+                              <p className="text-sm font-semibold text-[color:var(--text-primary)]">{issue.label}</p>
+                              <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                                {issue.count} contracts · {formatCurrency(issue.estimated_value_at_risk, { detailed: true })} at risk
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">No additional issue signals are currently active.</p>
+                      )}
+                    </div>
+
+                    <div className="panel p-5">
+                      <p className="kicker">Execution momentum</p>
+                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        {activeAgentCount} active route actions ready for operator verification.
+                      </p>
+                      <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                        This feed is optimized for founder review first; deeper tables remain available in secondary panels.
+                      </p>
+                    </div>
+                  </div>
+                </section>
+
+                <details className="panel p-4">
+                  <summary className="cursor-pointer text-sm font-semibold text-[color:var(--text-primary)]">
+                    More (secondary panels)
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    <FounderSummarySection
+                      summary={founderSummary}
+                      loading={founderSummaryLoading}
+                      error={founderSummaryError}
+                      fallback={founderSummaryFallback}
+                      onRetry={() => void loadDashboard()}
                     />
-                  ))
-                ) : (
-                  <p className="rounded-xl border border-dashed border-[color:var(--border)] bg-[color:var(--surface-elevated)] px-4 py-8 text-sm text-[color:var(--text-muted)]">
-                    No grouped issues identified.
-                  </p>
-                )}
-              </div>
-            </div>
-          ) : null}
-        </section>
 
-        <section className="panel p-6">
-          <p className="kicker">Contract Queue</p>
-          <h2 className="section-title mt-1">Top Priority Contracts</h2>
-          <p className="section-note">
-            Click a priority contract from the curated demo scope to load contract-level analysis.
-          </p>
+                    <section className="panel p-6">
+                      <p className="kicker">Contract Queue</p>
+                      <h3 className="section-title mt-1">Priority Contracts</h3>
+                      {summaryLoading || contractsLoading ? <LoadingState rows={3} compact /> : null}
+                      {!summaryLoading && !contractsLoading && !summaryError ? (
+                        <PriorityContractsTable
+                          contracts={priorityContracts}
+                          selectedContractId={selectedContractId}
+                          selectedBatchContractIds={batchSelectedContractIds}
+                          onSelectContract={onSelectContract}
+                          onToggleBatchSelection={onToggleManualBatchSelection}
+                        />
+                      ) : null}
+                    </section>
 
-          <div className="mt-4">
-            {summaryLoading || contractsLoading ? <LoadingState rows={3} /> : null}
-            {!summaryLoading && !contractsLoading && summaryError ? (
-              <ErrorState title="Unable to load priority contracts" message={summaryError} onRetry={() => void loadDashboard()} />
-            ) : null}
-            {!summaryLoading && !contractsLoading && !summaryError ? (
-              <PriorityContractsTable
-                contracts={priorityContracts}
-                selectedContractId={selectedContractId}
-                selectedBatchContractIds={batchSelectedContractIds}
-                onSelectContract={onSelectContract}
-                onToggleBatchSelection={onToggleManualBatchSelection}
-              />
-            ) : null}
-          </div>
-        </section>
-
-        <ContractAnalysisPanel
-          contracts={contracts}
-          selectedContractId={selectedContractId}
-          analysis={analysis}
-          loading={analysisLoading}
-          error={analysisError}
-          sampleContractId={sampleContractId}
-          onSelectContract={onSelectContract}
-          onLoadSampleContract={onLoadSampleContract}
-          onPreviewRecommendedAction={onPreviewRecommendedAction}
-          previewingRecommendedActionKey={previewingRecommendedActionKey}
-          onRetry={() => void loadAnalysis(selectedContractId)}
-        />
-
-        <section className="panel p-6">
-          <p className="kicker">Operations Routing</p>
-          <h2 className="section-title mt-1">Route Actions</h2>
-          <p className="section-note">
-            Curated demo portfolio actions and orchestration payloads ready for OpenClaw routing.
-          </p>
-
-          <div className="mt-4">
-            {actionsLoading ? <LoadingState rows={4} /> : null}
-            {!actionsLoading && actionsError ? (
-              <ErrorState title="Unable to load route actions" message={actionsError} onRetry={() => void loadDashboard()} />
-            ) : null}
-            {!actionsLoading && !actionsError ? (
-              <div className="grid gap-3 md:grid-cols-2">
-                {actions.length ? (
-                  actions.map((action, index) => (
-                    <RouteActionCard
-                      key={`${action.type}-${index}`}
-                      action={action}
-                      onPreviewExecution={onPreviewRouteAction}
-                      previewing={activePreviewKey === `route:${action.type}:${action.issue_code ?? "none"}`}
+                    <ContractAnalysisPanel
+                      contracts={contracts}
+                      selectedContractId={selectedContractId}
+                      analysis={analysis}
+                      loading={analysisLoading}
+                      error={analysisError}
+                      sampleContractId={sampleContractId}
+                      onSelectContract={onSelectContract}
+                      onLoadSampleContract={onLoadSampleContract}
+                      onPreviewRecommendedAction={onPreviewRecommendedAction}
+                      previewingRecommendedActionKey={previewingRecommendedActionKey}
+                      onRetry={() => void loadAnalysis(selectedContractId)}
                     />
-                  ))
-                ) : (
-                  <p className="rounded-xl border border-dashed border-[color:var(--border)] bg-[color:var(--surface-elevated)] px-4 py-8 text-sm text-[color:var(--text-muted)]">
-                    No route actions were returned.
-                  </p>
-                )}
-              </div>
+
+                    <TimelineOverviewPanel
+                      overview={timelineOverview}
+                      loading={timelineLoading}
+                      error={timelineError}
+                      onRetry={() => void loadDashboard()}
+                    />
+
+                    <BriefingLoopPanel />
+                  </div>
+                </details>
+              </>
             ) : null}
-          </div>
-        </section>
 
-        <ActionPreviewDrawer
-          open={actionPreviewOpen}
-          loading={actionPreviewLoading}
-          error={actionPreviewError}
-          preview={actionPreviewData}
-          contextLabel={actionPreviewContextLabel}
-          onClose={() => setActionPreviewOpen(false)}
-          onRetry={() => {
-            if (lastPreviewRunRef.current) {
-              lastPreviewRunRef.current();
-            }
-          }}
-        />
+            {activeView === "ask_agent" ? (
+              <>
+                <section className="mb-6 max-w-4xl">
+                  <div className="mb-4 flex items-center gap-2">
+                    <span className="stitch-status-dot" />
+                    <p className="kicker text-[color:var(--accent)]">Strategic Planning</p>
+                  </div>
+                  <h1 className="font-headline text-4xl font-extrabold tracking-tight text-[color:var(--text-primary)] sm:text-5xl">
+                    Ask the Agent
+                  </h1>
+                  <p className="mt-3 text-base leading-relaxed text-[color:var(--text-muted)]">
+                    Turn founder intent into a clear strategy brief, prepared communication, and a concrete follow-through plan.
+                  </p>
+                </section>
 
-        <BulkSelectionTray
-          selectedCount={batchSelectedContractIds.length}
-          issueLabel={batchSelectionIssue?.issueLabel || null}
-          estimatedValueAtRisk={batchSelectedContractIds.length ? batchEstimatedValueAtRisk : undefined}
-          sourceLabel={batchSourceLabel}
-          previewing={Boolean(activePreviewKey?.startsWith("batch-tray:"))}
-          onPreview={onPreviewBatchSelection}
-          onClear={clearBatchSelection}
-        />
+                <GuidedAgentPanel
+                  contracts={contracts}
+                  groupedIssues={groupedIssues}
+                  defaultContractId={selectedContractId}
+                  onMoveToExecution={() => setActiveView("execution")}
+                />
+
+                <details className="mt-6 panel p-4">
+                  <summary className="cursor-pointer text-sm font-semibold text-[color:var(--text-primary)]">
+                    More (advanced agent operations)
+                  </summary>
+                  <div className="mt-4">
+                    <AgentBackbonePanel
+                      contracts={contracts}
+                      groupedIssues={groupedIssues}
+                      selectedContractId={selectedContractId}
+                      selectedIssue={batchSelectionIssue
+                        ? {
+                          issueCode: batchSelectionIssue.issueCode,
+                          issueLabel: batchSelectionIssue.issueLabel,
+                        }
+                        : null}
+                    />
+                  </div>
+                </details>
+              </>
+            ) : null}
+
+            {activeView === "execution" ? (
+              <>
+                <ExecutionFocusPanel
+                  routeActions={actions}
+                  loading={actionsLoading}
+                  error={actionsError}
+                  previewingKey={activePreviewKey}
+                  handoffVerifiedInSession={openClawLiveHandoffVerified}
+                  onPreviewExecution={onPreviewRouteAction}
+                  onRetryActions={() => void loadDashboard()}
+                  onRefreshAll={() => {
+                    void loadDashboard();
+                  }}
+                />
+
+                <details className="mt-6 panel p-4">
+                  <summary className="cursor-pointer text-sm font-semibold text-[color:var(--text-primary)]">
+                    More (technical details)
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    <DemoReadinessPanel
+                      handoffVerifiedInSession={openClawLiveHandoffVerified}
+                      onBootstrapComplete={() => {
+                        void loadDashboard();
+                      }}
+                    />
+                    <APIWatchdogPanel
+                      overview={apiWatchdogOverview}
+                      loading={apiWatchdogLoading}
+                      error={apiWatchdogError}
+                      onRetry={() => void loadDashboard()}
+                    />
+                  </div>
+                </details>
+              </>
+            ) : null}
+
+            <ActionPreviewDrawer
+              open={actionPreviewOpen}
+              loading={actionPreviewLoading}
+              error={actionPreviewError}
+              preview={actionPreviewData}
+              contextLabel={actionPreviewContextLabel}
+              triggerLoadingMode={openClawTriggerLoadingMode}
+              triggerError={openClawTriggerError}
+              triggerResult={openClawTriggerResult}
+              triggerRequestedDryRun={openClawTriggerRequestedDryRun}
+              onDryRun={onDryRunOpenClaw}
+              onSendToOpenClaw={onSendToOpenClaw}
+              showSendToOpenClaw={showSendToOpenClaw}
+              demoteSendToOpenClaw={demoteSendToOpenClaw}
+              onClose={() => {
+                setActionPreviewOpen(false);
+                setOpenClawTriggerLoadingMode(null);
+                setOpenClawTriggerError(null);
+                setOpenClawTriggerResult(null);
+                setOpenClawTriggerRequestedDryRun(null);
+              }}
+              onRetry={() => {
+                if (lastPreviewRunRef.current) {
+                  lastPreviewRunRef.current();
+                }
+              }}
+            />
+
+            <BulkSelectionTray
+              selectedCount={batchSelectedContractIds.length}
+              issueLabel={batchSelectionIssue?.issueLabel || null}
+              estimatedValueAtRisk={batchSelectedContractIds.length ? batchEstimatedValueAtRisk : undefined}
+              sourceLabel={batchSourceLabel}
+              previewing={Boolean(activePreviewKey?.startsWith("batch-tray:"))}
+              onPreview={onPreviewBatchSelection}
+              onClear={clearBatchSelection}
+            />
+          </main>
+        </div>
       </div>
-    </main>
+
+      <FounderReportPanel
+        open={founderReportOpen}
+        loading={summaryLoading || founderSummaryLoading || revenueLoading || contractsLoading}
+        report={founderReportData}
+        onClose={() => setFounderReportOpen(false)}
+        onPrint={onPrintFounderReport}
+      />
+
+      <ExecutiveCopilotPanel
+        open={executiveCopilotOpen}
+        onClose={() => setExecutiveCopilotOpen(false)}
+        portfolio={{
+          totalContracts: portfolio?.total_contracts ?? contracts.length,
+          ready: portfolio?.ready ?? 0,
+          reviewRequired: portfolio?.review_required ?? 0,
+          blocked: portfolio?.blocked ?? 0,
+        }}
+        topContract={topPriorityContract
+          ? {
+            contractId: topPriorityContract.contract_id,
+            customerName: topPriorityContract.customer_name || topPriorityContract.contract_id,
+            reason: topPriorityContract.reason,
+            status: topPriorityContract.status,
+            riskLevel: topPriorityContract.risk_level,
+          }
+          : null}
+        topIssue={topGroupedIssue
+          ? {
+            label: topGroupedIssue.label,
+            contractsAffected: topGroupedIssue.count,
+            estimatedValueAtRisk: topGroupedIssue.estimated_value_at_risk,
+          }
+          : null}
+        summaryLine={portfolioLeadSummary}
+      />
+    </>
   );
 }

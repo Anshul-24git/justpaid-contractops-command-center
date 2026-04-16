@@ -197,7 +197,7 @@ function ActionWorkbenchCard({
           disabled={previewingRecommendedActionKey === action.actionType}
           className="interactive-card mt-2 rounded-md border border-[color:var(--border)] bg-[color:var(--surface-elevated)] px-2.5 py-1 text-xs font-semibold text-[color:var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {previewingRecommendedActionKey === action.actionType ? "Previewing..." : "Preview"}
+          {previewingRecommendedActionKey === action.actionType ? "Opening..." : "Open workbench"}
         </button>
       ) : null}
     </article>
@@ -236,6 +236,26 @@ export function ContractAnalysisPanel({
 
   const visibleActionCards = showAllActions ? actionCards : actionCards.slice(0, 3);
   const remainingActionCount = Math.max(actionCards.length - visibleActionCards.length, 0);
+  const readinessRationale = (
+    analysis?.readiness.readiness_rationale ||
+    analysis?.readiness_rationale ||
+    ""
+  ).trim();
+  const confidenceDrivers = Array.from(
+    new Set(
+      (analysis?.readiness.confidence_drivers ?? analysis?.confidence_drivers ?? [])
+        .map((driver) => driver.trim())
+        .filter((driver) => driver.length > 0),
+    ),
+  ).slice(0, 3);
+  const riskDrivers = Array.from(
+    new Set(
+      (analysis?.readiness.risk_drivers ?? analysis?.risk_drivers ?? [])
+        .map((driver) => driver.trim())
+        .filter((driver) => driver.length > 0),
+    ),
+  ).slice(0, 3);
+  const hasExplainability = Boolean(readinessRationale || confidenceDrivers.length || riskDrivers.length);
 
   return (
     <section className="panel p-6">
@@ -341,6 +361,43 @@ export function ContractAnalysisPanel({
                 <AnalysisMetricCard label="Actions" value={actionCards.length} />
               </div>
             </div>
+
+            {hasExplainability ? (
+              <div className="surface-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[color:var(--text-primary)]">
+                    Why this assessment
+                  </h3>
+                  <TonePill label="Explainability" tone="neutral" kind="execution" />
+                </div>
+
+                {readinessRationale ? (
+                  <p className="mt-2 rounded-lg border border-[color:color-mix(in_srgb,var(--accent)_34%,var(--border))] bg-[color:color-mix(in_srgb,var(--accent)_10%,var(--surface))] px-3 py-2 text-sm leading-6 text-[color:var(--text-primary)]">
+                    {readinessRationale}
+                  </p>
+                ) : null}
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-3">
+                    <p className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-[color:var(--text-muted)]">
+                      Confidence Drivers
+                    </p>
+                    <div className="mt-2">
+                      {renderList(confidenceDrivers, "No confidence drivers provided.")}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-3">
+                    <p className="text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-[color:var(--text-muted)]">
+                      Risk Drivers
+                    </p>
+                    <div className="mt-2">
+                      {renderList(riskDrivers, "No risk drivers provided.")}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             <div className="grid gap-4 lg:grid-cols-3">
               <div className="space-y-4 lg:col-span-2">

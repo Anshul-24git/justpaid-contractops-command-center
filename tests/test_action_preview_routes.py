@@ -16,11 +16,13 @@ def test_action_preview_returns_deterministic_execution_metadata(client):
     assert payload["action_type"] == "request_billing_review"
     assert payload["execution_mode"] == "approval_required"
     assert payload["owner_hint"] == "ops"
+    assert payload["owner_lane"] == payload["owner_hint"]
     assert payload["contracts_affected"] == 1
     assert payload["issue_label"] == "Contracts are not yet ready for billing automation"
     assert payload["justpaid_writeback_supported"] is False
     assert "OpenClaw" in payload["systems_touched"]
     assert payload["orchestration_payload"]["approval_required"] is True
+    assert payload["orchestration_payload"]["owner_lane"] == payload["owner_lane"]
 
 
 def test_batch_action_preview_returns_compact_batch_payload(client):

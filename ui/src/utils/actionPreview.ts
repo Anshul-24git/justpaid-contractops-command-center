@@ -1,14 +1,24 @@
-import type { ActionPreviewResponse, ExecutionMode, ExecutionPreview } from "../types/api";
+import type {
+  ActionPreviewResponse,
+  ExecutionMode,
+  ExecutionPreview,
+  OrchestrationSourceContext,
+} from "../types/api";
 
 export interface PreviewFallback {
   actionType: string;
+  sourceContext?: OrchestrationSourceContext;
   ownerLane?: string | null;
   contractIds?: string[];
   issueCode?: string | null;
   issueLabel?: string | null;
+  reason?: string | null;
   systemsTouched?: string[];
   writebackSupported?: boolean | null;
+  approvalRequired?: boolean;
   executionNotes?: string[];
+  sourceSummary?: string | null;
+  estimatedValueAtRisk?: number | null;
   orchestrationPayload?: Record<string, unknown>;
 }
 
@@ -77,6 +87,26 @@ function normalizeExecutionMode(raw: string | null | undefined): ExecutionMode {
   return "unknown";
 }
 
+function normalizeSourceContext(raw: string | null | undefined): OrchestrationSourceContext | null {
+  if (!raw) {
+    return null;
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "contract_analysis") {
+    return "contract_analysis";
+  }
+  if (normalized === "grouped_issue") {
+    return "grouped_issue";
+  }
+  if (normalized === "manual_batch" || normalized === "manual") {
+    return "manual_batch";
+  }
+  if (normalized === "route_action") {
+    return "route_action";
+  }
+  return null;
+}
+
 function normalizeActionType(action: string): string {
   return action
     .trim()
@@ -98,8 +128,6 @@ export function normalizeActionPreview(
   fallback: PreviewFallback,
 ): ExecutionPreview {
   const record = asRecord(response);
-  const contractIds = readStringArray(record, "contract_ids", "contractIds");
-  const fallbackContractIds = fallback.contractIds ?? [];
 
   const payloadCandidates = [
     asRecord(record.orchestration_payload),
@@ -111,24 +139,43 @@ export function normalizeActionPreview(
   const payloadOut = Object.keys(payload).length
     ? payload
     : (fallback.orchestrationPayload ?? {});
+  const payloadRecord = asRecord(payloadOut);
 
   const rawMode = readString(record, "execution_mode", "executionMode", "mode");
+  const executionMode = normalizeExecutionMode(rawMode);
+  const contractIds = [
+    ...readStringArray(record, "contract_ids", "contractIds"),
+    ...readStringArray(payloadRecord, "contract_ids", "contractIds"),
+  ];
+  const fallbackContractIds = fallback.contractIds ?? [];
   const systemsTouched = readStringArray(record, "systems_touched", "systemsTouched");
   const executionNotes = readStringArray(record, "execution_notes", "executionNotes", "notes");
+  const topLevelApprovalRequired = readBoolean(record, "approval_required", "approvalRequired");
+  const payloadApprovalRequired = readBoolean(payloadRecord, "approval_required", "approvalRequired");
+  const sourceContext = normalizeSourceContext(
+    readString(record, "source_context", "sourceContext")
+      ?? readString(payloadRecord, "source_context", "sourceContext"),
+  ) ?? fallback.sourceContext ?? "route_action";
 
   return {
     action_type: readString(record, "action_type", "actionType") ?? fallback.actionType,
-    execution_mode: normalizeExecutionMode(rawMode),
+    execution_mode: executionMode,
     owner_lane:
       readString(record, "owner_lane", "ownerLane", "owner_hint", "ownerHint") ??
       fallback.ownerLane ??
       "Finance Ops",
+    approval_required:
+      topLevelApprovalRequired
+      ?? payloadApprovalRequired
+      ?? fallback.approvalRequired
+      ?? executionMode !== "auto",
     contracts_affected:
       readNumber(record, "contracts_affected", "contractsAffected") ??
       (contractIds.length || fallbackContractIds.length),
-    contract_ids: contractIds.length ? contractIds : fallbackContractIds,
+    contract_ids: contractIds.length ? Array.from(new Set(contractIds)) : fallbackContractIds,
     issue_code: readString(record, "issue_code", "issueCode") ?? fallback.issueCode ?? null,
     issue_label: readString(record, "issue_label", "issueLabel") ?? fallback.issueLabel ?? null,
+    reason: readString(record, "reason", "rationale", "action_summary") ?? fallback.reason ?? null,
     systems_touched:
       systemsTouched.length
         ? systemsTouched
@@ -145,5 +192,12 @@ export function normalizeActionPreview(
         ? executionNotes
         : (fallback.executionNotes ?? []),
     orchestration_payload: payloadOut,
+    source_context: sourceContext,
+    source_summary: fallback.sourceSummary ?? null,
+    estimated_value_at_risk:
+      readNumber(record, "estimated_value_at_risk", "estimatedValueAtRisk")
+      ?? readNumber(payloadRecord, "estimated_value_at_risk", "estimatedValueAtRisk")
+      ?? fallback.estimatedValueAtRisk
+      ?? null,
   };
 }

@@ -56,7 +56,7 @@ export function BulkSelectionTray({
               disabled={previewing}
               className="interactive-card rounded-lg border border-[color:color-mix(in_srgb,var(--accent)_44%,var(--border))] bg-[color:var(--accent-soft)] px-3 py-2 text-sm font-semibold text-[color:var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {previewing ? "Previewing..." : "Preview batch workflow"}
+              {previewing ? "Opening..." : "Open batch plan"}
             </button>
             <button
               type="button"
@@ -71,4 +71,3 @@ export function BulkSelectionTray({
     </div>
   );
 }
-

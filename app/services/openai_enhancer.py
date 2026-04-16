@@ -146,6 +146,147 @@ async def enhance_portfolio_digest_with_openai(
     return _safe_list(parsed.get("summary"), deterministic_summary)
 
 
+async def enhance_timeline_summaries_with_openai(
+    *,
+    deterministic_weekly_summary: list[str],
+    deterministic_monthly_summary: list[str],
+    timeline_counts: dict[str, int],
+    settings: Settings,
+) -> tuple[list[str], list[str]]:
+    if not settings.openai_api_key:
+        return deterministic_weekly_summary, deterministic_monthly_summary
+
+    payload = {
+        "model": settings.openai_model,
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are a founder operations assistant. Improve summary wording while staying strictly "
+                    "faithful to the deterministic timeline metrics and operational counts provided."
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "timeline_counts": timeline_counts,
+                        "deterministic_weekly_summary": deterministic_weekly_summary,
+                        "deterministic_monthly_summary": deterministic_monthly_summary,
+                        "instructions": {
+                            "output_format": {
+                                "weekly_summary": ["string"],
+                                "monthly_summary": ["string"],
+                            },
+                            "constraints": [
+                                "Do not invent facts.",
+                                "Keep weekly summary to 2-3 bullets.",
+                                "Keep monthly summary to 2-3 bullets.",
+                                "Focus on founder/operator decision usefulness.",
+                            ],
+                        },
+                    }
+                ),
+            },
+        ],
+    }
+
+    completion = await _call_openai_chat(payload=payload, settings=settings)
+    if completion is None:
+        return deterministic_weekly_summary, deterministic_monthly_summary
+
+    parsed = _parse_json_object(completion)
+    if parsed is None:
+        return deterministic_weekly_summary, deterministic_monthly_summary
+
+    return (
+        _safe_list(parsed.get("weekly_summary"), deterministic_weekly_summary),
+        _safe_list(parsed.get("monthly_summary"), deterministic_monthly_summary),
+    )
+
+
+async def enhance_briefing_wording_with_openai(
+    *,
+    headline: str,
+    summary: str,
+    top_findings: list[str],
+    recommended_moves: list[str],
+    focus: str,
+    briefing_type: str,
+    source_snapshot: dict[str, Any],
+    settings: Settings,
+) -> tuple[str, str, list[str], list[str], bool]:
+    if not settings.openai_api_key:
+        return headline, summary, top_findings, recommended_moves, False
+
+    payload = {
+        "model": settings.openai_model,
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are a founder/operator briefing editor. Improve clarity and concise wording "
+                    "without changing facts, metrics, or scope."
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "focus": focus,
+                        "briefing_type": briefing_type,
+                        "source_snapshot": source_snapshot,
+                        "deterministic": {
+                            "headline": headline,
+                            "summary": summary,
+                            "top_findings": top_findings,
+                            "recommended_moves": recommended_moves,
+                        },
+                        "instructions": {
+                            "output_format": {
+                                "headline": "string",
+                                "summary": "string",
+                                "top_findings": ["string"],
+                                "recommended_moves": ["string"],
+                            },
+                            "constraints": [
+                                "Do not invent facts.",
+                                "Keep concise and executive-readable.",
+                                "Preserve intent and factual numbers.",
+                            ],
+                        },
+                    }
+                ),
+            },
+        ],
+    }
+
+    completion = await _call_openai_chat(payload=payload, settings=settings)
+    if completion is None:
+        return headline, summary, top_findings, recommended_moves, False
+
+    parsed = _parse_json_object(completion)
+    if parsed is None:
+        return headline, summary, top_findings, recommended_moves, False
+
+    polished_headline = _safe_text(parsed.get("headline"), headline)
+    polished_summary = _safe_text(parsed.get("summary"), summary)
+    polished_findings = _safe_list(parsed.get("top_findings"), top_findings)[:6]
+    polished_moves = _safe_list(parsed.get("recommended_moves"), recommended_moves)[:6]
+
+    llm_enhanced = (
+        polished_headline != headline
+        or polished_summary != summary
+        or polished_findings != top_findings
+        or polished_moves != recommended_moves
+    )
+    return polished_headline, polished_summary, polished_findings, polished_moves, llm_enhanced
+
+
 async def _call_openai_chat(*, payload: dict[str, Any], settings: Settings) -> str | None:
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(settings.openai_timeout_seconds)) as client:

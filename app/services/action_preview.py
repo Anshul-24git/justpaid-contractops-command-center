@@ -83,6 +83,7 @@ def _build_preview_response(
     issue_label = resolve_issue_label(issue_code)
     contracts_affected = len(contract_ids) if contract_ids else 1
     owner_hint = _owner_hint(action_type=action_type, issue_code=issue_code)
+    owner_lane = owner_hint
     reason = _build_reason(
         action_type=action_type,
         issue_label=issue_label,
@@ -95,6 +96,7 @@ def _build_preview_response(
         "action_type": action_type,
         "execution_mode": execution_mode,
         "owner_hint": owner_hint,
+        "owner_lane": owner_lane,
         "contract_ids": contract_ids,
         "issue_code": issue_code,
         "issue_label": issue_label,
@@ -121,6 +123,7 @@ def _build_preview_response(
         action_type=action_type,
         execution_mode=execution_mode,
         owner_hint=owner_hint,
+        owner_lane=owner_lane,
         contracts_affected=contracts_affected,
         issue_code=issue_code,
         issue_label=issue_label,

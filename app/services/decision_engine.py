@@ -465,8 +465,9 @@ def _build_readiness_response(*, issues: list[_Issue]) -> ContractReadiness:
         review_count=review_count,
         warning_count=warning_count,
     )
+    weighted_score = sum(issue.weight for issue in issues)
     risk_level = _determine_risk_level(
-        weighted_score=sum(issue.weight for issue in issues),
+        weighted_score=weighted_score,
         blocker_count=blocker_count,
         review_count=review_count,
     )
@@ -483,6 +484,27 @@ def _build_readiness_response(*, issues: list[_Issue]) -> ContractReadiness:
         + (["queue_ops_review"] if status_out == "review_required" else [])
     )
     primary_actions = _build_primary_actions(recommended_actions)
+    readiness_rationale = _build_readiness_rationale(
+        status=status_out,
+        blocker_count=blocker_count,
+        review_count=review_count,
+        warning_count=warning_count,
+        issues=issues,
+    )
+    confidence_drivers = _build_confidence_drivers(
+        status=status_out,
+        blocker_count=blocker_count,
+        review_count=review_count,
+        warning_count=warning_count,
+        confidence_score=confidence_score,
+    )
+    risk_drivers = _build_risk_drivers(
+        risk_level=risk_level,
+        weighted_score=weighted_score,
+        blocker_count=blocker_count,
+        review_count=review_count,
+        issues=issues,
+    )
 
     return ContractReadiness(
         status=status_out,
@@ -502,6 +524,9 @@ def _build_readiness_response(*, issues: list[_Issue]) -> ContractReadiness:
             )
             for issue in issues
         ],
+        readiness_rationale=readiness_rationale,
+        confidence_drivers=confidence_drivers,
+        risk_drivers=risk_drivers,
     )
 
 
@@ -534,15 +559,7 @@ def _compute_confidence_score(
     review_count: int,
     warning_count: int,
 ) -> float:
-    if status == "ready":
-        baseline = 0.9
-        floor, ceiling = 0.7, 0.99
-    elif status == "review_required":
-        baseline = 0.76
-        floor, ceiling = 0.45, 0.85
-    else:
-        baseline = 0.58
-        floor, ceiling = 0.2, 0.7
+    baseline, floor, ceiling = _confidence_baseline_bounds(status)
 
     penalty = (blocker_count * 0.1) + (review_count * 0.06) + (warning_count * 0.02)
     score = baseline - penalty
@@ -550,6 +567,128 @@ def _compute_confidence_score(
         score += 0.04
 
     return round(min(max(score, floor), ceiling), 2)
+
+
+def _build_readiness_rationale(
+    *,
+    status: str,
+    blocker_count: int,
+    review_count: int,
+    warning_count: int,
+    issues: list[_Issue],
+) -> str:
+    primary_issue = issues[0].label if issues else None
+
+    if status == "blocked":
+        if blocker_count >= 2:
+            rationale = f"Blocked because {blocker_count} blocker issues were detected."
+        elif blocker_count == 1 and review_count >= 2:
+            rationale = (
+                "Blocked because one blocker plus multiple review issues crossed the readiness threshold."
+            )
+        else:
+            rationale = "Blocked because critical setup issues still need remediation."
+    elif status == "review_required":
+        if blocker_count == 1:
+            rationale = "Review required because one blocker issue needs remediation before automation."
+        elif review_count >= 1:
+            rationale = f"Review required because {review_count} review-level issues remain unresolved."
+        else:
+            rationale = f"Review required because warning volume is elevated ({warning_count} warnings)."
+    else:
+        if warning_count:
+            rationale = (
+                f"Ready because no blocker or review issues were found; only {warning_count} warning-level items remain."
+            )
+        else:
+            rationale = "Ready because no blocker, review, or warning issues were detected."
+
+    if primary_issue:
+        return f"{rationale} Primary driver: {primary_issue}."
+    return rationale
+
+
+def _build_confidence_drivers(
+    *,
+    status: str,
+    blocker_count: int,
+    review_count: int,
+    warning_count: int,
+    confidence_score: float,
+) -> list[str]:
+    baseline, floor, ceiling = _confidence_baseline_bounds(status)
+    blocker_penalty = blocker_count * 0.1
+    review_penalty = review_count * 0.06
+    warning_penalty = warning_count * 0.02
+    no_issue_bonus = 0.04 if blocker_count == 0 and review_count == 0 and warning_count == 0 else 0.0
+    raw_score = baseline - blocker_penalty - review_penalty - warning_penalty + no_issue_bonus
+    bounded_score = min(max(raw_score, floor), ceiling)
+
+    drivers = [
+        f"Status baseline ({status.replace('_', ' ')}) starts confidence at {baseline:.2f}.",
+    ]
+    if blocker_count:
+        drivers.append(
+            f"{blocker_count} blocker issues reduce confidence by {blocker_penalty:.2f}."
+        )
+    if review_count:
+        drivers.append(
+            f"{review_count} review issues reduce confidence by {review_penalty:.2f}."
+        )
+    if warning_count:
+        drivers.append(
+            f"{warning_count} warning issues reduce confidence by {warning_penalty:.2f}."
+        )
+    if no_issue_bonus:
+        drivers.append("No issues triggered a +0.04 confidence bonus.")
+    if bounded_score != raw_score:
+        bound_label = "floor" if raw_score < floor else "ceiling"
+        drivers.append(f"Score was bounded by the {bound_label} for this status ({bounded_score:.2f}).")
+    drivers.append(f"Final confidence score: {confidence_score:.2f}.")
+    return drivers
+
+
+def _build_risk_drivers(
+    *,
+    risk_level: str,
+    weighted_score: float,
+    blocker_count: int,
+    review_count: int,
+    issues: list[_Issue],
+) -> list[str]:
+    drivers: list[str] = []
+
+    if blocker_count >= 2:
+        drivers.append(f"{blocker_count} blocker issues trigger the high-risk threshold.")
+    elif blocker_count == 1:
+        drivers.append("A blocker issue is present, which elevates risk to at least medium.")
+
+    if review_count >= 2:
+        drivers.append(f"{review_count} review issues add meaningful operational risk concentration.")
+    elif review_count == 1:
+        drivers.append("One review issue contributes moderate operational risk.")
+
+    drivers.append(f"Weighted issue score is {weighted_score:.2f}.")
+    if weighted_score >= 9:
+        drivers.append("Weighted score exceeds the high-risk cutoff (9.00).")
+    elif weighted_score >= 5:
+        drivers.append("Weighted score exceeds the medium-risk cutoff (5.00).")
+
+    top_weighted = sorted(issues, key=lambda issue: issue.weight, reverse=True)[:2]
+    for issue in top_weighted:
+        drivers.append(f"{issue.label}: {issue.reason}")
+
+    if risk_level == "low":
+        drivers.append("No blocker issues and limited review pressure keep business risk low.")
+    return _dedupe(drivers)
+
+
+def _confidence_baseline_bounds(status: str) -> tuple[float, float, float]:
+    if status == "ready":
+        return 0.9, 0.7, 0.99
+    if status == "review_required":
+        return 0.76, 0.45, 0.85
+    return 0.58, 0.2, 0.7
 
 
 def _parse_iso_date(value: str | None) -> date | None:

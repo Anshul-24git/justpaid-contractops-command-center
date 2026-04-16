@@ -2,13 +2,7 @@ import json
 
 from app.core.config import get_settings
 
-CURATED_UUIDS = [
-    "343514d6-b9fc-4151-b67b-ef4e7e8a89e9",
-    "e1477675-3d90-406b-a640-6527ca53936c",
-    "a425c23c-d579-4ebe-bcee-e1659f47759a",
-    "6624926b-e6a2-43a8-b7c6-ace0be839ab4",
-    "9fe88cd6-151b-4e98-8478-4455cc89e73c",
-]
+CURATED_UUIDS = list(get_settings().demo_curated_contract_uuids)
 
 
 def _build_contract(*, uuid: str, title: str, amount: str, status: str) -> dict[str, object]:
@@ -29,37 +23,22 @@ def _build_contract(*, uuid: str, title: str, amount: str, status: str) -> dict[
 
 
 def _demo_scope_payload_contracts() -> list[dict[str, object]]:
+    titles = [
+        "CONTRACT_2_BLOCKED",
+        "ABC Company Referral Marketing Services Agreement",
+        "Contract_3_HIGH",
+        "Contract_1_READY",
+    ]
+    statuses = ["Draft", "Accepted", "Draft", "Accepted"]
+
     curated_contracts = [
         _build_contract(
-            uuid=CURATED_UUIDS[0],
-            title="CONTRACT_2_BLOCKED",
-            amount="10000",
-            status="Draft",
-        ),
-        _build_contract(
-            uuid=CURATED_UUIDS[1],
-            title="ABC Company Referral Marketing Services Agreement",
-            amount="20000",
-            status="Accepted",
-        ),
-        _build_contract(
-            uuid=CURATED_UUIDS[2],
-            title="ABC Company Referral Marketing Services Agreement",
-            amount="30000",
-            status="Draft",
-        ),
-        _build_contract(
-            uuid=CURATED_UUIDS[3],
-            title="Contract_3_HIGH",
-            amount="40000",
-            status="Draft",
-        ),
-        _build_contract(
-            uuid=CURATED_UUIDS[4],
-            title="Contract_1_READY",
-            amount="50000",
-            status="Accepted",
-        ),
+            uuid=uuid,
+            title=titles[index % len(titles)],
+            amount=str((index + 1) * 10000),
+            status=statuses[index % len(statuses)],
+        )
+        for index, uuid in enumerate(CURATED_UUIDS)
     ]
     extra_contracts = [
         _build_contract(
@@ -87,7 +66,7 @@ def test_demo_mode_contract_list_returns_only_allowlisted_uuids(client, override
     payload = response.json()
 
     assert response.status_code == 200
-    assert payload["count"] == 5
+    assert payload["count"] == len(CURATED_UUIDS)
     returned_uuids = {item["uuid"] for item in payload["items"]}
     assert returned_uuids == set(CURATED_UUIDS)
     assert "00000000-0000-0000-0000-000000000001" not in returned_uuids
@@ -103,7 +82,7 @@ def test_demo_mode_decision_summary_uses_filtered_scope(client, override_justpai
     payload = response.json()
 
     assert response.status_code == 200
-    assert payload["portfolio"]["total_contracts"] == 5
+    assert payload["portfolio"]["total_contracts"] == len(CURATED_UUIDS)
     rendered = json.dumps(payload)
     assert "00000000-0000-0000-0000-000000000001" not in rendered
     assert "00000000-0000-0000-0000-000000000002" not in rendered
@@ -123,8 +102,9 @@ def test_demo_mode_revenue_confidence_uses_filtered_scope(client, override_justp
     payload = response.json()
 
     assert response.status_code == 200
-    assert len(payload["contracts"]) == 5
-    assert payload["total_contracted_revenue"] == 150000.0
+    assert len(payload["contracts"]) == len(CURATED_UUIDS)
+    expected_total_revenue = float(sum((index + 1) * 10000 for index, _ in enumerate(CURATED_UUIDS)))
+    assert payload["total_contracted_revenue"] == expected_total_revenue
     returned_ids = {item["contract_id"] for item in payload["contracts"]}
     assert returned_ids == set(CURATED_UUIDS)
 
@@ -138,7 +118,7 @@ def test_demo_mode_founder_summary_uses_filtered_scope(client, override_justpaid
     payload = response.json()
 
     assert response.status_code == 200
-    assert payload["portfolio_health"]["total_contracts"] == 5
+    assert payload["portfolio_health"]["total_contracts"] == len(CURATED_UUIDS)
     top_contract_ids = {item["contract_id"] for item in payload["top_contracts"]}
     assert top_contract_ids.issubset(set(CURATED_UUIDS))
     rendered = json.dumps(payload)
@@ -155,7 +135,7 @@ def test_demo_mode_route_actions_uses_filtered_scope(client, override_justpaid_c
     payload = response.json()
 
     assert response.status_code == 200
-    assert payload["summary"]["total_contracts"] == 5
+    assert payload["summary"]["total_contracts"] == len(CURATED_UUIDS)
     rendered = json.dumps(payload)
     assert "00000000-0000-0000-0000-000000000001" not in rendered
     assert "00000000-0000-0000-0000-000000000002" not in rendered

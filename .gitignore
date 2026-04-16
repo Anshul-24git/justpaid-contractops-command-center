@@ -1,13 +1,9 @@
-# OS / editor artifacts
-.DS_Store
-Thumbs.db
-
-# Local environment files
+# Environment / secrets
 .env
 .env.*
 !.env.example
 
-# Python artifacts
+# Python local/runtime artifacts
 .venv/
 venv/
 __pycache__/
@@ -18,8 +14,11 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+logs/
+*.log
+tmp/
 
-# Frontend build artifacts
+# Frontend artifacts
 ui/node_modules/
 ui/dist/
 ui/.vite/
@@ -27,6 +26,15 @@ ui/coverage/
 ui/.eslintcache
 *.tsbuildinfo
 
-# Local logs / temp files
-*.log
-tmp/
+# Editor / OS artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+__MACOSX/
+
+# Local OpenClaw runtime/cache artifacts
+.openclaw/cache/
+.openclaw/runtime/
+.openclaw/workspace/
+openclaw-runtime/

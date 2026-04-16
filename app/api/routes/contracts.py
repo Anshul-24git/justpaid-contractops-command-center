@@ -62,6 +62,9 @@ async def analyze_contract(
     return ContractAnalysisResponse(
         contract_id=normalized_contract.uuid or contract_id,
         readiness=readiness,
+        readiness_rationale=readiness.readiness_rationale,
+        confidence_drivers=readiness.confidence_drivers,
+        risk_drivers=readiness.risk_drivers,
         brief=brief,
         workflow_payload=workflow_payload,
     )

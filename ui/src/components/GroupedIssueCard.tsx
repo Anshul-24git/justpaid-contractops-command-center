@@ -110,7 +110,7 @@ export function GroupedIssueCard({
               disabled={previewingBatch}
               className="interactive-card rounded-lg border border-[color:color-mix(in_srgb,var(--accent)_44%,var(--border))] bg-[color:var(--accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[color:var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {previewingBatch ? "Previewing..." : "Preview batch workflow"}
+              {previewingBatch ? "Opening..." : "Open batch plan"}
             </button>
           ) : null}
         </div>

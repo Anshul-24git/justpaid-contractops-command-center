@@ -169,11 +169,20 @@ def build_portfolio_route_actions(contracts: list[ContractDetailResponse]) -> Po
             action.type,
         )
     )
+    normalized_actions = [
+        action.model_copy(
+            update={
+                "route_action_id": _build_route_action_id(index, action),
+                "owner_lane": action.owner_hint,
+            }
+        )
+        for index, action in enumerate(deduped_actions)
+    ]
 
     return PortfolioRouteActionsResponse(
         summary=computed.summary,
         grouped_issues=computed.grouped_issues,
-        actions=deduped_actions,
+        actions=normalized_actions,
     )
 
 
@@ -411,6 +420,12 @@ def _action_type_for_grouped_issue(issue_code: str) -> str:
     if issue_code in {"contract_not_bill_ready", "commercial_terms_incomplete"}:
         return "request_billing_review"
     return "create_review_batch"
+
+
+def _build_route_action_id(index: int, action: RouteAction) -> str:
+    issue_key = action.issue_code or "general"
+    normalized = f"route_action_{index + 1}_{action.type}_{issue_key}"
+    return normalized.replace("-", "_")
 
 
 def _group_rank_score(issue: GroupedIssue) -> float:
