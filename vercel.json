@@ -1,4 +1,6 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
   "buildCommand": "cd ui && VITE_STATIC_DEMO=true npm run build",
   "outputDirectory": "ui/dist",
   "installCommand": "cd ui && npm ci",
