@@ -4,14 +4,6 @@
   "installCommand": "cd ui && npm ci",
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index.py"
-    },
-    {
-      "source": "/(contracts|portfolio|actions|communications|openclaw|orchestration|agent|timeline|api-watchdog|briefings|demo|health)(.*)",
-      "destination": "/api/index.py"
-    },
-    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
