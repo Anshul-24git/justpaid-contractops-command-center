@@ -29,6 +29,7 @@ import type {
   SlackSendRequest,
   TimelineOverviewResponse,
 } from "../types/api";
+import { getStaticDemoResponse, STATIC_DEMO_ENABLED } from "./staticDemoApi";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/$/, "");
 
@@ -40,6 +41,10 @@ function buildUrl(path: string): string {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (STATIC_DEMO_ENABLED) {
+    return getStaticDemoResponse<T>(path, init);
+  }
+
   const response = await fetch(buildUrl(path), {
     ...init,
     headers: {
